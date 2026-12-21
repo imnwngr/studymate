@@ -52,7 +52,7 @@
     });
     hex.addEventListener('input',()=>{
       const proposed=hex.value.trim();
-      if(/^#[\da-fA-F]{6}$/.test(proposed))set(proposed,strength,true);
+      if(A.isValidColor(proposed))set(proposed,strength,true);
       else hex.setAttribute('aria-invalid','true');
     });
     hex.addEventListener('blur',()=>{if(hex.getAttribute('aria-invalid')==='true')hex.value=color;hex.removeAttribute('aria-invalid');});

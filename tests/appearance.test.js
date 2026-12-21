@@ -59,7 +59,7 @@ test('palette is keyboard-usable and has a non-palette custom option',()=>{
   assert.match(options,/role="slider" tabindex="0"/);
   for(const key of ['ArrowRight','ArrowUp','ArrowLeft','ArrowDown','Home','End'])assert.match(studio,new RegExp(key));
   assert.match(studio,/aria-pressed/);
-  assert.match(studio,/\^#\[\\da-fA-F\]\{6\}\$/);
+  assert.match(studio,/A\.isValidColor\(proposed\)/);
 });
 test('theme layers retain readable text in both themes with reduced transparency support',()=>{
   const css=read('styles.css');

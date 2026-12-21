@@ -14,10 +14,11 @@
     {id:'midnight',color:'#8197b7'},
     {id:'neutral',color:'#b5b5ba'}
   ]);
+  function isValidColor(color){
+    return typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color.trim());
+  }
   function normalizeColor(color){
-    if(typeof color!=='string')return DEFAULT_COLOR;
-    const hex=color.trim().toLowerCase();
-    return /^#[0-9a-f]{6}$/.test(hex)?hex:DEFAULT_COLOR;
+    return isValidColor(color)?color.trim().toLowerCase():DEFAULT_COLOR;
   }
   function normalizeStrength(v){
     const n=Number(v);return Number.isFinite(n)?Math.min(100,Math.max(0,Math.round(n))):DEFAULT_STRENGTH;
@@ -79,5 +80,5 @@
       },{passive:true});
     });
   }
-  globalThis.SparkAppearance={attachGlint,DEFAULT_COLOR,DEFAULT_STRENGTH,PRESETS,normalizeColor,normalizeStrength,rgb,hslToHex,hueFromHex,apply,load};
+  globalThis.SparkAppearance={attachGlint,DEFAULT_COLOR,DEFAULT_STRENGTH,PRESETS,isValidColor,normalizeColor,normalizeStrength,rgb,hslToHex,hueFromHex,apply,load};
 })();
