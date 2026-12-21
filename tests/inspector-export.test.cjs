@@ -53,3 +53,39 @@ test('Save As fallback is offered on fresh context without a selected directory'
   const result=await context.SparkInspectorExport.writeJSON(destination,data());
   assert.equal(result.name,'chosen.json');assert.equal(JSON.parse(saved).tool,'Spark Exercise Inspector');
 });
+
+test('permission checks retain click timing and recheck access before writing',async()=>{
+  const dir=directory();const checks=[];
+  dir.queryPermission=async({mode})=>{checks.push(`query:${mode}`);return 'granted';};
+  dir.requestPermission=async()=>assert.fail('already granted permission must not prompt');
+  globalThis.showDirectoryPicker=()=>Promise.resolve(dir);
+  try {
+    await exporter.chooseDirectory();
+    const pending=exporter.prepareDestination();
+    assert.deepEqual(checks,['query:readwrite']);
+    const destination=await pending;
+    assert.equal(destination.handle,dir);
+    await exporter.writeJSON(destination,data());
+    assert.deepEqual(checks,['query:readwrite','query:readwrite']);
+    assert.equal(dir.files.size,1);
+  } finally {delete globalThis.showDirectoryPicker;}
+});
+test('newly granted access must still be valid when the export is written',async()=>{
+  const dir=directory();const checks=[];let permission='prompt';
+  dir.queryPermission=async({mode})=>{checks.push(`query:${mode}`);return permission;};
+  dir.requestPermission=async({mode})=>{
+    checks.push(`request:${mode}`);
+    if(permission==='prompt')permission='granted';
+    return permission;
+  };
+  globalThis.showDirectoryPicker=()=>Promise.resolve(dir);
+  try {
+    await exporter.chooseDirectory();
+    const destination=await exporter.prepareDestination();
+    assert.deepEqual(checks,['query:readwrite','request:readwrite']);
+    permission='denied';
+    await assert.rejects(exporter.writeJSON(destination,data()),/permission was not granted/);
+    assert.deepEqual(checks,['query:readwrite','request:readwrite','query:readwrite','request:readwrite']);
+    assert.equal(dir.files.size,0);
+  } finally {delete globalThis.showDirectoryPicker;}
+});
