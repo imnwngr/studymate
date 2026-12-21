@@ -104,3 +104,66 @@ test('current settings copy overrides obsolete catalog values in every locale',(
     assert.equal(engine.t('appearanceNote'),note);
   }
 });
+test('interpolation preserves repeated, falsy, and unfilled parameters',()=>{
+  const {engine}=languageEngine();
+  assert.equal(engine.t('count',{n:0,frame:2}),'0 items recognised · frame 2');
+  assert.equal(
+    engine.t('{n}/{n} {flag} {empty} {nil} {unset} {missing}',{
+      n:0,flag:false,empty:'',nil:null,unset:undefined
+    }),
+    '0/0 false  null undefined {missing}'
+  );
+  assert.equal(engine.t('editProfile',{name:'Tiếng Việt · 繁體中文'}),'Edit Tiếng Việt · 繁體中文');
+  assert.equal(engine.t('count',{n:3}),'3 items recognised · frame {frame}');
+});
+test('applying a subtree localizes only its selected text and attributes',()=>{
+  const {engine,document}=languageEngine();
+  engine.setLanguage('vi');
+  const text={dataset:{i18n:'scan'},textContent:'unchanged',innerHTML:'untouched'};
+  const placeholder={dataset:{i18nPlaceholder:'answerPlaceholder'},setAttribute(k,v){this[k]=v;}};
+  const title={dataset:{i18nTitle:'settings'},setAttribute(k,v){this[k]=v;}};
+  const queries=[];
+  const nodes={
+    '[data-i18n]':[text],
+    '[data-i18n-placeholder]':[placeholder],
+    '[data-i18n-title]':[title]
+  };
+  document.querySelectorAll=()=>{throw Error('The whole document must not be queried');};
+  engine.apply({querySelectorAll(selector){queries.push(selector);return nodes[selector];}});
+  assert.deepEqual(queries,Object.keys(nodes));
+  assert.equal(text.textContent,'Quét bài');
+  assert.equal(text.innerHTML,'untouched');
+  assert.equal(placeholder.placeholder,'Giải hoặc tự nhập');
+  assert.equal(title.title,'Cài đặt');
+  assert.equal(title['aria-label'],'Cài đặt');
+  assert.equal(document.documentElement.lang,'vi');
+});
+test('load reads only language/theme preferences and applies saved settings',async()=>{
+  const {engine,document,reads}=languageEngine({saved:{uiLanguage:'zh-TW',uiTheme:'dark',unrelated:'ignored'}});
+  const result=await engine.load();
+  assert.deepEqual(reads,[['uiLanguage','uiTheme']]);
+  assert.deepEqual({...result},{uiLanguage:'zh-TW',uiTheme:'dark'});
+  assert.equal(document.documentElement.lang,'zh-TW');
+  assert.equal(document.documentElement.dataset.theme,'dark');
+  assert.equal(engine.t('scan'),'掃描題目');
+});
+test('load uses English and system defaults for missing or invalid preferences',async()=>{
+  for(const saved of [{},{uiLanguage:'fr',uiTheme:'sepia'},{uiLanguage:'',uiTheme:null}]){
+    const {engine,document}=languageEngine({saved});
+    engine.setLanguage('vi');
+    engine.setTheme('dark');
+    const result=await engine.load();
+    assert.deepEqual({...result},{uiLanguage:'en',uiTheme:'system'});
+    assert.equal(document.documentElement.lang,'en');
+    assert.equal(document.documentElement.dataset.theme,'system');
+  }
+});
+test('load propagates a storage failure without partially changing current settings',async()=>{
+  const error=new Error('Storage unavailable');
+  const {engine,document}=languageEngine({storageError:error});
+  engine.setLanguage('vi');
+  engine.setTheme('light');
+  await assert.rejects(engine.load(),error);
+  assert.equal(engine.language,'vi');
+  assert.equal(document.documentElement.dataset.theme,'light');
+});
