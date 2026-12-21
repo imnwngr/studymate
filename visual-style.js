@@ -7,7 +7,8 @@
   const cacheKey='spark.visual-style';
   let selected=STYLES[0], writes=Promise.resolve(),pendingWrites=0;
   const modeKey='spark.appearance-mode';
-  const mode=value=>['light','dark','system'].includes(value)?value:'system';
+  const MODES=Object.freeze(['light','dark','system']);
+  const mode=value=>MODES.includes(value)?value:'system';
   function cacheMode(value){try{localStorage.setItem(modeKey,mode(value));}catch{}}
   function apply(value){
     selected=normalize(value);root.dataset.visualStyle=selected;
