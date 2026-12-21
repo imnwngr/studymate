@@ -100,7 +100,7 @@ test('all established interaction families have a shared solver and unknown type
 });
 test('manifest preserves least privilege and installs one ordered multi-frame runtime',()=>{
   const m=JSON.parse(source('manifest.json'));
-  assert.equal(m.version,'0.8.1');
+  assert.equal(m.version,'1.0');
   // Keep the required permission boundary explicit and reproducible from a fresh clone.
   assert.deepEqual([...m.permissions].sort(),['activeTab','scripting','storage','webNavigation']);
   assert.deepEqual([...m.host_permissions].sort(),[
