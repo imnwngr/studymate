@@ -38,12 +38,13 @@
     return ((h*60)%360+360)%360;
   }
   function apply(color=DEFAULT_COLOR,strength=DEFAULT_STRENGTH,root=document.documentElement){
-    const [r,g,b]=rgb(color), intensity=normalizeStrength(strength);
+    const normalizedColor=normalizeColor(color);
+    const [r,g,b]=rgb(normalizedColor), intensity=normalizeStrength(strength);
     root.style.setProperty('--wall-rgb',`${r}, ${g}, ${b}`);
     root.style.setProperty('--wall-strength',String(intensity/100));
-    root.style.setProperty('--wall-color',normalizeColor(color));
-    root.dataset.wallpaper=PRESETS.find(p=>p.color===normalizeColor(color))?.id||'custom';
-    return {uiBackdropColor:normalizeColor(color),uiBackdropStrength:intensity};
+    root.style.setProperty('--wall-color',normalizedColor);
+    root.dataset.wallpaper=PRESETS.find(p=>p.color===normalizedColor)?.id||'custom';
+    return {uiBackdropColor:normalizedColor,uiBackdropStrength:intensity};
   }
   async function load(){
     const saved=await chrome.storage.local.get(['uiBackdropColor','uiBackdropStrength']);
