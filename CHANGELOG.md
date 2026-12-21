@@ -1,3 +1,10 @@
+## v1.0 — Maintenance and reliability
+
+- Consolidate appearance and localization code while preserving the four themes, four UI languages, and existing settings.
+- Reuse Inspector export permission checks and keep the destination tied to the folder whose permission was checked.
+- Add regressions and make the manifest test runnable from a fresh clone.
+- No new browser permissions, adapters, or changes to Solve and submission behavior. Browser verification uses local fixtures rather than authenticated exercises.
+
 ## v0.7.16 — QTI-verified word-pool gap matching (2026-10-16)
 
 - Recognise `om-text-gap` word-pool activities in both Real life and structured Writing skill screens. Classify the widget by DOM, not generic `ic-speaking-and-recording` classes.

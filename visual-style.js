@@ -7,7 +7,8 @@
   const cacheKey='spark.visual-style';
   let selected=STYLES[0], writes=Promise.resolve(),pendingWrites=0;
   const modeKey='spark.appearance-mode';
-  const mode=value=>['light','dark','system'].includes(value)?value:'system';
+  const MODES=Object.freeze(['light','dark','system']);
+  const mode=value=>MODES.includes(value)?value:'system';
   function cacheMode(value){try{localStorage.setItem(modeKey,mode(value));}catch{}}
   function apply(value){
     selected=normalize(value);root.dataset.visualStyle=selected;
@@ -16,17 +17,20 @@
     return selected;
   }
   function announce(key){const node=document.getElementById('styleSaveStatus');if(node)node.textContent=globalThis.SparkI18n?.t(key)||key;}
-  function save(value){
-    const next=apply(value);
-    // Serialize rapid selections so the final click is also the final stored value.
-    pendingWrites++;
-    writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set({uiVisualStyle:next})).finally(()=>{pendingWrites--;});
+  function persist(patch,trackSelection=false){
+    // Serialize writes and recover the queue after a failed storage operation.
+    if(trackSelection)pendingWrites++;
+    writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set(patch));
+    if(trackSelection)writes=writes.finally(()=>{pendingWrites--;});
     return writes.then(()=>announce('styleSaved'),()=>announce('styleSaveFailed'));
+  }
+  function save(value){
+    // Keep rapid selections visible while their queued writes finish.
+    return persist({uiVisualStyle:apply(value)},true);
   }
   async function reset(){
     apply(STYLES[0]);
-    writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65}));
-    return writes.then(()=>announce('styleSaved'),()=>announce('styleSaveFailed'));
+    return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65});
   }
   try{apply(localStorage.getItem(cacheKey));root.dataset.theme=mode(localStorage.getItem(modeKey));}catch{apply(STYLES[0]);}
   const ready=(async()=>{

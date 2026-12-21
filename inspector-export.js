@@ -58,16 +58,19 @@
     return {name:handle.name,storageWarning};
   }
   function currentDirectory() {return selected?.name || null;}
+  async function requireWritePermission(handle) {
+    const mode = {mode:'readwrite'};
+    let permission = typeof handle.queryPermission === 'function' ? await handle.queryPermission(mode) : 'granted';
+    if (permission !== 'granted' && typeof handle.requestPermission === 'function') permission = await handle.requestPermission(mode);
+    if (permission !== 'granted') throw Error('Export folder write permission was not granted. Choose exports again or use Save As.');
+  }
   function prepareDestination() {
-    if (selected) return (async () => {
+    if (selected) {
+      const handle = selected;
       // Ask while the Export JSON click is still active; Chrome may require a
       // fresh gesture after the Inspector tab has been closed and reopened.
-      const mode={mode:'readwrite'};
-      let permission=typeof selected.queryPermission==='function' ? await selected.queryPermission(mode) : 'granted';
-      if(permission!=='granted' && typeof selected.requestPermission==='function') permission=await selected.requestPermission(mode);
-      if(permission!=='granted') throw Error('Export folder write permission was not granted. Choose exports again or use Save As.');
-      return {kind:'directory',handle:selected};
-    })();
+      return requireWritePermission(handle).then(() => ({kind:'directory',handle}));
+    }
     if (typeof globalThis.showSaveFilePicker === 'function') {
       // Called without a prior await to retain transient user activation.
       return globalThis.showSaveFilePicker({suggestedName:filename(),types:[{description:'Inspector JSON',accept:{'application/json':['.json']}}]})
@@ -83,10 +86,7 @@
   }
   async function writeToDirectory(handle, payload, name) {
     if (!isExportsDirectory(handle)) throw Error('Selected folder is no longer the exports directory. Reselect it.');
-    const mode = {mode:'readwrite'};
-    let permission = typeof handle.queryPermission === 'function' ? await handle.queryPermission(mode) : 'granted';
-    if (permission !== 'granted' && typeof handle.requestPermission === 'function') permission = await handle.requestPermission(mode);
-    if (permission !== 'granted') throw Error('Export folder write permission was not granted. Choose exports again or use Save As.');
+    await requireWritePermission(handle);
     // getFileHandle(create:true) overwrites on write. Check existence first, and never
     // reuse an existing name. Collision suffixes also handle deterministic test clocks.
     let candidate = name;
