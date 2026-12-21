@@ -6,14 +6,15 @@ const path=require('node:path');
 const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
-function moduleContext(){
+function moduleContext(saved={}){
   const vars=new Map();
   const style={setProperty:(key,val)=>vars.set(key,val)};
   const doc={documentElement:{style,dataset:{}}};
-  const chrome={storage:{local:{async get(){return {};}}}};
+  const reads=[];
+  const chrome={storage:{local:{async get(keys){reads.push([...keys]);return {...saved};}}}};
   const ctx=vm.createContext({document:doc,chrome});ctx.globalThis=ctx;
   vm.runInContext(read('appearance.js'),ctx);
-  return {A:ctx.SparkAppearance,vars,doc};
+  return {A:ctx.SparkAppearance,vars,doc,reads};
 }
 test('appearance validates colors without evaluating arbitrary CSS',()=>{
   const {A}=moduleContext();
@@ -77,4 +78,46 @@ test('simplified product composition retains primary and safe actions',()=>{
   assert.match(html,/class="action-dock"/);
   assert.match(html,/class="welcome-panel"/);
   assert.match(read('popup.js'),/state\.lastApplyVerified/);
+});
+
+test('shared hex validation accepts canonicalizable input without coercion',()=>{
+  const {A}=moduleContext();
+  for(const value of ['#000000','#FFFFFF','  #aAbBcC  '])assert.equal(A.isValidColor(value),true);
+  for(const value of ['#fff','red','url(https://example.test)',null,undefined,123,{},[]])assert.equal(A.isValidColor(value),false);
+  assert.equal(A.isValidColor({toString(){throw Error('must not coerce objects');}}),false);
+});
+test('normalized preset input produces consistent CSS, stored value and preset ID',()=>{
+  const {A,vars,doc}=moduleContext();
+  const state=A.apply('  #90ADCE ',0);
+  assert.equal(state.uiBackdropColor,A.DEFAULT_COLOR);
+  assert.equal(state.uiBackdropStrength,0);
+  assert.equal(vars.get('--wall-color'),A.DEFAULT_COLOR);
+  assert.equal(vars.get('--wall-rgb'),'144, 173, 206');
+  assert.equal(vars.get('--wall-strength'),'0');
+  assert.equal(doc.documentElement.dataset.wallpaper,'glacier');
+});
+test('wallpaper can target a supplied root without changing the document root',()=>{
+  const {A,vars,doc}=moduleContext();
+  const customVars=new Map(),target={dataset:{},style:{setProperty:(key,value)=>customVars.set(key,value)}};
+  const state=A.apply('invalid',Infinity,target);
+  assert.equal(state.uiBackdropColor,A.DEFAULT_COLOR);
+  assert.equal(state.uiBackdropStrength,A.DEFAULT_STRENGTH);
+  assert.equal(target.dataset.wallpaper,'glacier');
+  assert.equal(customVars.get('--wall-color'),A.DEFAULT_COLOR);
+  assert.equal(vars.size,0);
+  assert.equal(doc.documentElement.dataset.wallpaper,undefined);
+});
+test('load reads only wallpaper settings and preserves a saved zero strength',async()=>{
+  const {A,reads,vars}=moduleContext({uiBackdropColor:'#BEA6CF',uiBackdropStrength:0,unrelated:'untouched'});
+  const state=await A.load();
+  assert.deepEqual(reads,[['uiBackdropColor','uiBackdropStrength']]);
+  assert.equal(state.uiBackdropColor,'#bea6cf');
+  assert.equal(state.uiBackdropStrength,0);
+  assert.equal(vars.get('--wall-strength'),'0');
+});
+test('load uses the appearance defaults when settings are absent',async()=>{
+  const {A}=moduleContext();
+  const state=await A.load();
+  assert.equal(state.uiBackdropColor,A.DEFAULT_COLOR);
+  assert.equal(state.uiBackdropStrength,A.DEFAULT_STRENGTH);
 });
