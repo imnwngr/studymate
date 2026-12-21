@@ -82,3 +82,49 @@ test('preset, native picker, strength and reset each report normalized appearanc
     {color:A.DEFAULT_COLOR,strength:A.DEFAULT_STRENGTH}
   ]);
 });
+
+test('wheel keyboard behavior retains one and ten degree steps, endpoints and unrelated keys',()=>{
+  const {controls:c,studio,A,changes}=setup();
+  for(const [pressed,step,shift] of [['ArrowRight',1,false],['ArrowUp',10,true],['ArrowLeft',-1,false],['ArrowDown',-10,true]]){
+    const hue=A.hueFromHex(studio.get().color);
+    assert.equal(key(c.colorWheel,pressed,shift),true);
+    assert.equal(studio.get().color,A.hslToHex((hue+step+360)%360,.48,.72));
+  }
+  assert.equal(key(c.colorWheel,'Home'),true);
+  assert.equal(studio.get().color,A.hslToHex(0,.48,.72));
+  assert.equal(key(c.colorWheel,'End'),true);
+  assert.equal(studio.get().color,A.hslToHex(359,.48,.72));
+  assert.equal(key(c.colorWheel,'Tab'),false);
+  assert.equal(changes.length,6);
+  const hue=Math.round(A.hueFromHex(studio.get().color));
+  assert.equal(c.colorWheel.getAttribute('aria-valuenow'),String(hue));
+  assert.equal(c.colorWheel.getAttribute('aria-valuetext'),`${hue}°`);
+});
+
+test('wheel ignores its center and non-drag movement while applying captured outer pointer input',()=>{
+  const {controls:c,changes,studio,A}=setup();
+  c.colorWheel.dispatch('pointerdown',{clientX:80,clientY:80,pointerId:1});
+  c.colorWheel.dispatch('pointermove',{clientX:160,clientY:80,buttons:0});
+  assert.equal(changes.length,0);
+  c.colorWheel.dispatch('pointerdown',{clientX:160,clientY:80,pointerId:2});
+  assert.equal(c.colorWheel.pointerId,2);
+  assert.equal(studio.get().color,A.hslToHex(90,.48,.72));
+  c.colorWheel.dispatch('pointermove',{clientX:80,clientY:160,buttons:1});
+  assert.equal(studio.get().color,A.hslToHex(180,.48,.72));
+  assert.equal(changes.length,2);
+});
+
+test('language redraw updates labels without changing or saving the chosen color',()=>{
+  const {controls:c,events,i18n,studio,changes}=setup();
+  studio.set('#bea6cf',42);
+  for(const [language,name] of [['vi','Tử đinh hương'],['zh-CN','丁香紫'],['zh-TW','丁香紫'],['en','Lilac']]){
+    i18n.language=language;events.get('spark-language-changed')();
+    assert.equal(c.selectedColorName.textContent,name);
+    assert.equal(c.colorPresets.children[2].getAttribute('aria-label'),name);
+    assert.equal(c.colorWheel.getAttribute('aria-label'),`colorWheel:${language}`);
+    assert.deepEqual(state(studio),{color:'#bea6cf',strength:42});
+  }
+  studio.set('#123456',42);
+  assert.equal(c.selectedColorName.textContent,'colorCustom:en');
+  assert.deepEqual(changes,[]);
+});
