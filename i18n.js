@@ -78,12 +78,24 @@
     return text;
   }
   function apply(root=document){
-    for(const node of root.querySelectorAll('[data-i18n]'))node.textContent=t(node.dataset.i18n);
-    for(const node of root.querySelectorAll('[data-i18n-placeholder]'))node.setAttribute('placeholder',t(node.dataset.i18nPlaceholder));
-    for(const node of root.querySelectorAll('[data-i18n-title]')){node.setAttribute('title',t(node.dataset.i18nTitle));node.setAttribute('aria-label',t(node.dataset.i18nTitle));}
+    for(const node of root.querySelectorAll('[data-i18n]')){
+      node.textContent=t(node.dataset.i18n);
+    }
+    for(const node of root.querySelectorAll('[data-i18n-placeholder]')){
+      node.setAttribute('placeholder',t(node.dataset.i18nPlaceholder));
+    }
+    for(const node of root.querySelectorAll('[data-i18n-title]')){
+      const title=t(node.dataset.i18nTitle);
+      node.setAttribute('title',title);
+      node.setAttribute('aria-label',title);
+    }
     document.documentElement.lang=language;
   }
-  function setLanguage(next){language=supported.has(next)?next:'en';apply();return language;}
+  function setLanguage(next){
+    language=supported.has(next)?next:'en';
+    apply();
+    return language;
+  }
   function setTheme(next){
     const theme=['system','light','dark'].includes(next)?next:'system';
     document.documentElement.dataset.theme=theme;
@@ -91,7 +103,8 @@
   }
   async function load(){
     const saved=await chrome.storage.local.get(['uiLanguage','uiTheme']);
-    setLanguage(saved.uiLanguage||'en');setTheme(saved.uiTheme||'system');
+    setLanguage(saved.uiLanguage||'en');
+    setTheme(saved.uiTheme||'system');
     return {uiLanguage:language,uiTheme:document.documentElement.dataset.theme};
   }
   globalThis.SparkI18n={t,apply,setLanguage,setTheme,load,get language(){return language;},languages:[...supported]};
