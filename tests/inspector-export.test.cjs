@@ -53,7 +53,6 @@ test('Save As fallback is offered on fresh context without a selected directory'
   const result=await context.SparkInspectorExport.writeJSON(destination,data());
   assert.equal(result.name,'chosen.json');assert.equal(JSON.parse(saved).tool,'Spark Exercise Inspector');
 });
-
 test('permission checks retain click timing and recheck access before writing',async()=>{
   const dir=directory();const checks=[];
   dir.queryPermission=async({mode})=>{checks.push(`query:${mode}`);return 'granted';};
@@ -87,5 +86,19 @@ test('newly granted access must still be valid when the export is written',async
     await assert.rejects(exporter.writeJSON(destination,data()),/permission was not granted/);
     assert.deepEqual(checks,['query:readwrite','request:readwrite','query:readwrite','request:readwrite']);
     assert.equal(dir.files.size,0);
+  } finally {delete globalThis.showDirectoryPicker;}
+});
+test('prepared destination stays on the checked handle when another folder is selected',async()=>{
+  const first=directory();const second=directory();let releasePermission;
+  first.queryPermission=()=>new Promise(resolve=>{releasePermission=resolve;});
+  globalThis.showDirectoryPicker=()=>Promise.resolve(first);
+  try {
+    await exporter.chooseDirectory();
+    const pending=exporter.prepareDestination();
+    globalThis.showDirectoryPicker=()=>Promise.resolve(second);
+    await exporter.chooseDirectory();
+    releasePermission('granted');
+    assert.equal((await pending).handle,first);
+    assert.equal((await exporter.prepareDestination()).handle,second);
   } finally {delete globalThis.showDirectoryPicker;}
 });

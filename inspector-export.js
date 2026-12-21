@@ -65,12 +65,12 @@
     if (permission !== 'granted') throw Error('Export folder write permission was not granted. Choose exports again or use Save As.');
   }
   function prepareDestination() {
-    if (selected) return (async () => {
+    if (selected) {
+      const handle = selected;
       // Ask while the Export JSON click is still active; Chrome may require a
       // fresh gesture after the Inspector tab has been closed and reopened.
-      await requireWritePermission(selected);
-      return {kind:'directory',handle:selected};
-    })();
+      return requireWritePermission(handle).then(() => ({kind:'directory',handle}));
+    }
     if (typeof globalThis.showSaveFilePicker === 'function') {
       // Called without a prior await to retain transient user activation.
       return globalThis.showSaveFilePicker({suggestedName:filename(),types:[{description:'Inspector JSON',accept:{'application/json':['.json']}}]})
