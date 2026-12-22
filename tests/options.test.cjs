@@ -113,3 +113,10 @@ test('out-of-order external appearance reads retain the latest accepted snapshot
 test('failed external refresh leaves the form intact and does not write defaults',async()=>{
   let reads=0;const s=setup({read:async(keys,stored)=>{if(reads++)throw Error('refresh failed');return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});await s.ready();await s.emit({uiTheme:{newValue:'light'}});assert.equal(s.nodes.get('uiTheme').value,'dark');assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);
 });
+test('configuration events during initialization force a fresh snapshot before Save is enabled',async()=>{
+  const first=deferred(),reading=deferred();let reads=0;const s=setup({read:async(keys,stored)=>{const snapshot=structuredClone(Object.fromEntries(keys.map(k=>[k,stored[k]])));if(++reads===1){reading.resolve();await first.promise;}return snapshot;}});await reading.promise;
+  s.stored.aiProfiles[0].name='Latest saved profile';s.stored.uiTheme='light';await s.emit({aiProfiles:{},uiTheme:{newValue:'light'}});assert.equal(s.nodes.get('save').disabled,true);first.resolve();await s.ready();assert.equal(reads,2);assert.equal(s.nodes.get('profileName').value,'Latest saved profile');assert.equal(s.nodes.get('uiTheme').value,'light');assert.equal(s.writes.length,0);
+});
+test('a saved appearance event during a clean Save is reconciled when the write finishes',async()=>{
+  const cleanup=deferred(),cleaning=deferred(),refreshed=deferred();let reads=0;const s=setup({cleanup:()=>{cleaning.resolve();return cleanup.promise;},read:async(keys,stored)=>{const result=Object.fromEntries(keys.map(k=>[k,stored[k]]));if(++reads>1)refreshed.resolve();return result;}});await s.ready();const saving=s.click('save');await cleaning.promise;s.stored.uiTheme='light';await s.emit({uiTheme:{newValue:'light'}});cleanup.resolve();await saving;await refreshed.promise;assert.equal(s.nodes.get('uiTheme').value,'light');
+});
