@@ -92,12 +92,17 @@ test('delayed exercise frame becomes attached automatically and produces verifie
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(h.state.started,1);
   assert.match(h.node('recordState').textContent,/Recording in 1 exercise iframe/);
+  assert.equal(h.node('eventCount').textContent,'5');
+  assert.equal(h.node('clear').disabled,true);
   await h.handlers['stopTrace:click']();
+  assert.equal(h.node('eventCount').textContent,'5');
+  assert.equal(h.node('clear').disabled,false);
   assert.equal(h.state.stopped,1);
   await h.handlers['export:click']();
   const data=await h.download();
   assert.equal(data.recordings[0].verified,true);
   assert.equal(data.recordings[0].frames[0].eventCount,5);
+  assert.equal(data.summary.observedEvents,5);
   assert.ok(data.coverage.some(s=>s.correctionFrames.length===1));
 });
 
