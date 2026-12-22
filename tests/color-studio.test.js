@@ -114,21 +114,52 @@ test('wheel ignores its center and non-drag movement while applying captured out
   assert.equal(changes.length,2);
 });
 
-test('language redraw updates labels without changing or saving the chosen color',()=>{
+test('language relabels the studio without changing or saving the chosen color',()=>{
   const {controls:c,events,i18n,studio,changes}=setup();
   studio.set('#bea6cf',42);
   for(const [language,name] of [['vi','Tử đinh hương'],['zh-CN','丁香紫'],['zh-TW','丁香紫'],['en','Lilac']]){
     i18n.language=language;events.get('spark-language-changed')();
     assert.equal(c.selectedColorName.textContent,name);
     assert.equal(c.colorPresets.children[2].getAttribute('aria-label'),name);
+    assert.equal(c.colorPresets.children[2].title,name);
     assert.equal(c.colorWheel.getAttribute('aria-label'),`colorWheel:${language}`);
     assert.deepEqual(state(studio),{color:'#bea6cf',strength:42});
   }
   studio.set('#123456',42);
   assert.equal(c.selectedColorName.textContent,'colorCustom:en');
+  i18n.language='vi';events.get('spark-language-changed')();
+  assert.equal(c.selectedColorName.textContent,'colorCustom:vi');
   assert.deepEqual(changes,[]);
 });
 
+test('language changes preserve a focused, incomplete hex edit and leave input values untouched',()=>{
+  const {controls:c,events,i18n,studio,changes,document}=setup();
+  studio.set('#bea6cf',42);
+  document.activeElement=c.colorHex;
+  c.colorHex.value='#BE';
+  c.colorHex.selectionStart=c.colorHex.selectionEnd=2;
+  c.colorHex.dispatch('input');
+  assert.equal(c.colorHex.getAttribute('aria-invalid'),'true');
+
+  const writes=[];
+  for(const id of ['colorHex','nativeColor','wallStrength']){
+    let value=c[id].value;
+    Object.defineProperty(c[id],'value',{get:()=>value,set(next){writes.push(id);value=next;}});
+  }
+  i18n.language='vi';events.get('spark-language-changed')();
+
+  assert.equal(c.selectedColorName.textContent,'Tử đinh hương');
+  assert.equal(c.colorHex.value,'#BE');
+  assert.equal(c.colorHex.getAttribute('aria-invalid'),'true');
+  assert.equal(document.activeElement,c.colorHex);
+  assert.equal(c.colorHex.selectionStart,2);
+  assert.equal(c.colorHex.selectionEnd,2);
+  assert.equal(c.nativeColor.value,'#bea6cf');
+  assert.equal(c.wallStrength.value,'42');
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(state(studio),{color:'#bea6cf',strength:42});
+  assert.deepEqual(changes,[]);
+});
 
 test('wheel rounds accessible hue within its declared range without moving the visual position',()=>{
   const {controls:c,studio,A,changes}=setup();
