@@ -356,7 +356,8 @@ $('selectExports')?.addEventListener('click',selectExports);
 $('clear').addEventListener('click',clearAll);
 updateButtons();
 if (globalThis.SparkInspectorExport) {
-  globalThis.SparkInspectorExport.initialized.then(() => {
+  globalThis.SparkInspectorExport.initialized.then(restored => {
+    if (restored === false) return; // A user selection owns the current folder status.
     const selected = globalThis.SparkInspectorExport.currentDirectory();
     $('folderStatus').textContent = selected ? `Remembered folder: ${selected}. Chrome may request write permission again.` :
       'No export folder selected. Export JSON opens Save As (or a browser download fallback).';

@@ -5,6 +5,7 @@
   const STORE = 'settings';
   const KEY = 'exports-directory';
   let selected = null;
+  let directoryChosen = false;
   let storageWarning = null;
   let counter = 0;
 
@@ -41,8 +42,16 @@
       });
     } finally {database.close();}
   }
-  const initialized = stored().then(handle => {if (handle?.kind === 'directory') selected = handle;})
-    .catch(error => {storageWarning = String(error?.message || error);});
+  const initialized = stored().then(handle => {
+    // A late restore must never replace a folder selected in this tab.
+    if (directoryChosen) return false;
+    if (handle?.kind === 'directory') selected = handle;
+    return true;
+  }).catch(error => {
+    if (directoryChosen) return false;
+    storageWarning = String(error?.message || error);
+    return true;
+  });
 
   function isExportsDirectory(handle) {
     return handle?.kind === 'directory' && handle.name === 'exports';
@@ -52,6 +61,7 @@
     if (typeof globalThis.showDirectoryPicker !== 'function') throw Error('Directory picker is unavailable in this browser. Use Save As and import the file.');
     const handle = await globalThis.showDirectoryPicker({id:'spark-inspector-exports',mode:'readwrite'});
     if (!isExportsDirectory(handle)) throw Error('Choose this project\'s inspector-data/exports folder (folder name: exports).');
+    directoryChosen = true;
     selected = handle;
     try {await stored(handle, true);storageWarning = null;}
     catch (error) {storageWarning = `Folder selected for this tab, but could not persist it: ${error.message}`;}
