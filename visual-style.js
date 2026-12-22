@@ -42,13 +42,17 @@
       if(!themeOwned&&revision===themeRevision&&root.dataset.theme===previous)root.dataset.theme=mode(stored.uiTheme);
     }catch{}
   }
-  function persist(patch,kind='style'){
+  function persist(patch,kind='style',commit){
     const revision=++selectionRevision;
     announce(resetFailed?'appearanceResetFailed':'');
     pendingWrites++;
     // Every appearance selection, including reset, shares this ordered queue.
     writes=writes.catch(()=>{}).then(async()=>{
-      await chrome.storage.local.set(patch);
+      if(kind==='reset'){
+        // The settings owner coordinates overlapping writes across windows.
+        if(typeof commit!=='function')throw Error('Appearance reset requires a coordinated settings writer.');
+        await commit(Object.freeze({...patch}));
+      }else await chrome.storage.local.set(patch);
       persistedStyle=normalize(patch.uiVisualStyle);
       if(Object.hasOwn(patch,'uiTheme')){themeRefreshRevision++;cacheMode(patch.uiTheme);}
     }).finally(()=>{pendingWrites--;});
@@ -69,11 +73,11 @@
     // Keep rapid selections visible while their queued writes finish.
     return persist({uiVisualStyle:apply(value)});
   }
-  async function reset(){
+  async function reset(commit){
     if(!editingReady())return {ok:false,kind:'reset'};
     themeRevision++;themeRefreshRevision++;
     apply(STYLES[0]);
-    return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65},'reset');
+    return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65},'reset',commit);
   }
   function markThemePreview(persistedTheme){
     themeRevision++;themeOwned=true;

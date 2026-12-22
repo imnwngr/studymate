@@ -3,10 +3,15 @@ const $=id=>document.getElementById(id);
 const I=SparkI18n;const t=(key,args)=>I.t(key,args);
 const P=SparkProviders;
 const state={aiMode:'offline',activeProfileId:'',profiles:[],editingId:'',dirty:false,uiLanguage:'en',uiTheme:'system',uiBackdropColor:SparkAppearance.DEFAULT_COLOR,uiBackdropStrength:SparkAppearance.DEFAULT_STRENGTH,autoNext:true};
-let initialization='initializing',initializationAttempt=null;
-const colorStudio=SparkColorStudio.mount(({color,strength})=>{if(initialization!=='ready'){colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);return;}state.uiBackdropColor=color;state.uiBackdropStrength=strength;markDirty();});
+let initialization='initializing',initializationAttempt=null,disposed=false;
+window.addEventListener?.('pagehide',()=>{disposed=true;connectionRevision++;});
+const colorStudio=SparkColorStudio.mount(({color,strength})=>{if(disposed||initialization!=='ready'){colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);return;}state.uiBackdropColor=color;state.uiBackdropStrength=strength;markDirty('wallpaper');});
 const attrs=['profileName','endpoint','model','apiKey','responseFormat','enabled'];
-let preferencesBusy=false,editRevision=0;
+let preferencesBusy=false;
+const groupKeys={providers:['aiProfiles','aiMode','activeProfileId'],language:['uiLanguage'],theme:['uiTheme'],wallpaper:['uiBackdropColor','uiBackdropStrength'],automation:['autoNext']};
+const dirtyGroups=new Set(),conflictGroups=new Set();
+const groupRevisions=Object.fromEntries(Object.keys(groupKeys).map(group=>[group,0]));
+let baseline=null,expectedModern=false,legacyMigrationPending=false,cleanupPending=false;
 let connectionRevision=0,connectionPending=false,connectionProfile='';
 function connectionKey(profile){
   if(!profile)return '';
@@ -22,24 +27,47 @@ function invalidateChangedConnection(){
 }
 function setPreferencesBusy(busy){
   preferencesBusy=busy;
+  if(busy){settingsRefresh++;pendingSettingsRefresh=true;}
   const blocked=initialization!=='ready'||busy;
-  $('save').disabled=blocked;$('resetAppearance').disabled=blocked;
-  if(!blocked&&pendingAppearanceRefresh&&!state.dirty)return refreshSavedPreferences();
+  $('save').disabled=blocked;$('resetAppearance').disabled=blocked;$('reloadSettings').disabled=blocked;
+  if(!blocked&&pendingSettingsRefresh)return refreshSavedSettings();
 }
 
 function message(text,bad=false){
   const e=$('message');e.hidden=false;e.textContent=text;e.className='status settings-toast '+(bad?'error':'success');
 }
-function markDirty(){
-  if(initialization!=='ready')return;
-  editRevision++;state.dirty=true;
-  $('saveState').dataset.i18n='dirty';$('saveState').textContent=t('dirty');
-  $('saveDot').classList.add('is-dirty');
+function updateDirtyState(){
+  state.dirty=dirtyGroups.size>0;
+  const key=state.dirty?'dirty':'saved';
+  $('saveState').dataset.i18n=key;$('saveState').textContent=t(key);
+  $('saveDot').classList.toggle('is-dirty',state.dirty);
+  $('reloadSettings').hidden=conflictGroups.size===0;
 }
-function markSaved(){
-  state.dirty=false;
-  $('saveState').dataset.i18n='saved';$('saveState').textContent=t('saved');
-  $('saveDot').classList.remove('is-dirty');
+function markDirty(group='providers'){
+  if(disposed||initialization!=='ready')return;
+  groupRevisions[group]++;dirtyGroups.add(group);updateDirtyState();
+}
+function groupEqual(a,b,group){return groupKeys[group].every(key=>JSON.stringify(a[key])===JSON.stringify(b[key]));}
+function copyGroup(target,source,group){
+  for(const key of groupKeys[group])target[key]=key==='aiProfiles'?source[key].map(P.sanitizeProfile):source[key];
+}
+function recordConflict(groups){
+  for(const group of groups||[])if(Object.hasOwn(groupKeys,group))conflictGroups.add(group);
+  updateDirtyState();message(t('settingsConflict'),true);
+}
+function commitFailure(result,fallback='settingsSaveFailed'){
+  if(result?.error==='conflict'){recordConflict(result.groups);return;}
+  message(t(result?.error==='unavailable'?'settingsUnavailable':fallback),true);
+}
+function acceptCommit(result,request,revisions){
+  for(const group of result.writtenGroups||[]){
+    if(!Object.hasOwn(groupKeys,group))continue;
+    copyGroup(baseline,request.snapshot,group);
+    if(groupRevisions[group]===revisions[group]){dirtyGroups.delete(group);conflictGroups.delete(group);}
+  }
+  if(result.migrated||(result.writtenGroups||[]).includes('providers')){legacyMigrationPending=false;expectedModern=true;}
+  if(request.cleanupLegacy||result.migrated||(result.writtenGroups||[]).includes('providers'))cleanupPending=!!result.cleanupFailed;
+  updateDirtyState();
 }
 function editing(){return state.profiles.find(p=>p.id===state.editingId);}
 function currentMode(){return document.querySelector('input[name="aiMode"]:checked')?.value||'offline';}
@@ -56,6 +84,7 @@ function renderMode(){
   $('offlineNote').hidden=state.aiMode!=='offline';
 }
 function renderLists(){
+  const focusedProfile=document.activeElement?.dataset?.profileId,focusedActive=document.activeElement===$('activeProfile');
   const list=$('profilesList');list.replaceChildren();
   const main=$('activeProfile');main.replaceChildren();
   if(!state.profiles.length){
@@ -64,6 +93,7 @@ function renderLists(){
   for(const p of state.profiles){
     const choice=document.createElement('option');choice.value=p.id;choice.textContent=p.name||t('unnamed');main.append(choice);
     const button=document.createElement('button');button.type='button';button.className='profile-item'+(p.id===state.editingId?' selected':'');
+    button.dataset.profileId=p.id;
     button.setAttribute('aria-pressed',String(p.id===state.editingId));
     button.title=t('editProfile',{name:p.name});
     const avatar=document.createElement('span');avatar.className='profile-avatar';avatar.textContent=(p.name||p.provider||'A').trim().slice(0,1).toUpperCase();
@@ -75,10 +105,12 @@ function renderLists(){
     info.append(name,meta);
     button.append(avatar,info);
     if(p.id===state.activeProfileId){const tag=document.createElement('span');tag.className='profile-selection';tag.textContent=t('primary');button.append(tag);}
-    button.addEventListener('click',()=>{if(initialization!=='ready')return;state.editingId=p.id;renderLists();renderEditor();});
+    button.addEventListener('click',()=>{if(disposed||initialization!=='ready')return;state.editingId=p.id;renderLists();renderEditor();});
     list.append(button);
+    if(focusedProfile===p.id)button.focus({preventScroll:true});
   }
   main.value=state.activeProfileId;
+  if(focusedActive)main.focus({preventScroll:true});
   main.disabled=!state.profiles.length;
   $('profileCount').textContent=`${state.profiles.length} / ${P.MAX_PROFILES}`;
   $('addProfile').disabled=state.profiles.length>=P.MAX_PROFILES;
@@ -88,21 +120,19 @@ function setKeyVisibility(visible){
   const label=t(visible?'hide':'show');
   $('toggleKey').textContent=label;$('toggleKey').setAttribute('aria-label',label+' API key');
 }
-function renderEditor(){
+function renderEditor(previous){
   const p=editing();invalidateChangedConnection();$('profileEditor').hidden=!p;
   if(!p)return;
-  $('profileName').value=p.name;
-  $('provider').value=p.provider;
-  $('endpoint').value=p.endpoint;
-  $('model').value=p.model;
-  $('apiKey').value=p.apiKey;
-  setKeyVisibility(false);
-  $('responseFormat').value=p.responseFormat;
-  $('enabled').checked=p.enabled;
+  const changed=field=>!previous||previous.id!==p.id||previous[field]!==p[field];
+  for(const [control,field] of [['profileName','name'],['provider','provider'],['endpoint','endpoint'],['model','model'],['apiKey','apiKey'],['responseFormat','responseFormat']]){
+    if(changed(field))$(control).value=p[field];
+  }
+  if(changed('apiKey')||changed('provider'))setKeyVisibility(false);
+  if(changed('enabled'))$('enabled').checked=p.enabled;
 }
 function render(){renderMode();renderLists();renderEditor();}
 function addProfile(provider){
-  if(initialization!=='ready')return;
+  if(disposed||initialization!=='ready')return;
   if(state.profiles.length>=P.MAX_PROFILES){message(t('maxProfiles'),true);return;}
   const p=P.newProfile(provider);
   state.profiles.push(p);state.editingId=p.id;
@@ -113,35 +143,60 @@ function addProfile(provider){
 }
 // All values included in Save must come from a successful configuration read.
 const settingsKeys=['aiProfiles','aiMode','activeProfileId','apiKey','model','useAI','uiLanguage','uiTheme','uiBackdropColor','uiBackdropStrength','autoNext'];
-const preferenceKeys=['uiLanguage','uiTheme','uiBackdropColor','uiBackdropStrength','autoNext'];
-let preferenceRefresh=0,configurationRevision=0,pendingAppearanceRefresh=false;
+let settingsRefresh=0,configurationRevision=0,pendingSettingsRefresh=false;
+const legacyKeys=['apiKey','model','useAI'];
 function normalizedPreferences(stored){
   return {uiLanguage:I.languages.includes(stored.uiLanguage)?stored.uiLanguage:'en',uiTheme:['light','dark','system'].includes(stored.uiTheme)?stored.uiTheme:'system',uiBackdropColor:SparkAppearance.normalizeColor(stored.uiBackdropColor),uiBackdropStrength:SparkAppearance.normalizeStrength(stored.uiBackdropStrength??SparkAppearance.DEFAULT_STRENGTH),autoNext:stored.autoNext!==false};
 }
-function applyPreferences(preferences){
-  Object.assign(state,preferences);
-  I.setLanguage(state.uiLanguage);I.setTheme(state.uiTheme);
-  SparkVisualStyle.markThemePreview?.(state.uiTheme);
-  colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
-  $('uiLanguage').value=state.uiLanguage;$('uiTheme').value=state.uiTheme;$('autoNext').checked=state.autoNext;
+function storedSnapshot(stored){
+  if(!stored||typeof stored!=='object'||Array.isArray(stored)||Object.hasOwn(stored,'aiProfiles')&&!Array.isArray(stored.aiProfiles))throw new Error('Settings read was not valid');
+  const config=P.normalizeSettings(stored);
+  return {aiProfiles:config.profiles.map(P.sanitizeProfile),aiMode:config.aiMode,activeProfileId:config.activeProfileId,...normalizedPreferences(stored)};
 }
-async function refreshSavedPreferences(){
-  if(initialization!=='ready'||state.dirty||preferencesBusy)return;
-  pendingAppearanceRefresh=false;
-  const revision=editRevision,refresh=++preferenceRefresh;
+function applyGroup(snapshot,group){
+  if(group==='providers'){
+    const previous=editing();
+    state.profiles=snapshot.aiProfiles.map(P.sanitizeProfile);state.aiMode=snapshot.aiMode;state.activeProfileId=snapshot.activeProfileId;
+    if(!state.profiles.some(profile=>profile.id===state.editingId))state.editingId=state.activeProfileId||state.profiles[0]?.id||'';
+    renderMode();renderLists();renderEditor(previous);return;
+  }
+  for(const key of groupKeys[group])state[key]=snapshot[key];
+  if(group==='language'){
+    I.setLanguage(state.uiLanguage);$('uiLanguage').value=state.uiLanguage;
+    renderLists();setKeyVisibility($('apiKey').type==='text');
+    document.dispatchEvent(new Event('spark-language-changed'));
+  }
+  if(group==='theme'){I.setTheme(state.uiTheme);$('uiTheme').value=state.uiTheme;SparkVisualStyle.markThemePreview?.(state.uiTheme);}
+  if(group==='wallpaper')colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
+  if(group==='automation')$('autoNext').checked=state.autoNext;
+}
+function updateLegacyState(stored){
+  expectedModern=Array.isArray(stored.aiProfiles);
+  cleanupPending=legacyKeys.some(key=>stored[key]!==undefined);
+  legacyMigrationPending=cleanupPending&&!Array.isArray(stored.aiProfiles);
+}
+async function refreshSavedSettings(){
+  if(disposed||initialization!=='ready'||preferencesBusy)return;
+  pendingSettingsRefresh=false;
+  const revisions={...groupRevisions},refresh=++settingsRefresh;
   try{
-    const stored=await chrome.storage.local.get(preferenceKeys);
-    // Saved values can refresh a clean form, never a newer local preview.
-    if(initialization!=='ready'||state.dirty||preferencesBusy||revision!==editRevision||refresh!==preferenceRefresh)return;
-    applyPreferences(normalizedPreferences(stored));render();
-  }catch{} // Keep the current form if a refresh fails; never write defaults.
+    const stored=await chrome.storage.local.get(settingsKeys);
+    if(disposed||initialization!=='ready'||refresh!==settingsRefresh)return;
+    if(preferencesBusy){pendingSettingsRefresh=true;return;}
+    const snapshot=storedSnapshot(stored);
+    for(const group of Object.keys(groupKeys)){
+      // External data may advance only clean groups, never a newer local draft.
+      if(dirtyGroups.has(group)||revisions[group]!==groupRevisions[group])continue;
+      if(!groupEqual(baseline,snapshot,group))applyGroup(snapshot,group);
+      copyGroup(baseline,snapshot,group);
+    }
+    if(!dirtyGroups.has('providers')&&revisions.providers===groupRevisions.providers)updateLegacyState(stored);
+  }catch{} // A failed read must never introduce defaults or a write.
 }
 chrome.storage.onChanged?.addListener((changes,area)=>{
-  if(area!=='local')return;
-  if(settingsKeys.some(key=>Object.hasOwn(changes,key)))configurationRevision++;
-  if(!preferenceKeys.some(key=>Object.hasOwn(changes,key)))return;
-  pendingAppearanceRefresh=true;
-  if(initialization==='ready'&&!state.dirty&&!preferencesBusy)return refreshSavedPreferences();
+  if(area!=='local'||!settingsKeys.some(key=>Object.hasOwn(changes,key)))return;
+  configurationRevision++;pendingSettingsRefresh=true;
+  if(initialization==='ready'&&!preferencesBusy)return refreshSavedSettings();
 });
 populateProviders($('newProvider'));populateProviders($('provider'));
 function setInitialization(next){
@@ -154,6 +209,7 @@ function setInitialization(next){
   setPreferencesBusy(preferencesBusy);
 }
 function initialize(){
+  if(disposed)return Promise.resolve();
   if(initializationAttempt)return initializationAttempt;
   const retrying=initialization==='failed';
   invalidateConnection();setInitialization('initializing');
@@ -166,18 +222,18 @@ function initialize(){
         observedRevision=configurationRevision;
         stored=await chrome.storage.local.get(settingsKeys);
       }while(observedRevision!==configurationRevision);
-      pendingAppearanceRefresh=false;
-      const config=P.normalizeSettings(stored);
-      Object.assign(state,config);
-      state.editingId=config.activeProfileId||config.profiles[0]?.id||'';
-      applyPreferences(normalizedPreferences(stored));
-      render();
+      if(disposed)return;
+      pendingSettingsRefresh=false;
+      baseline=storedSnapshot(stored);updateLegacyState(stored);
+      dirtyGroups.clear();conflictGroups.clear();
+      for(const group of Object.keys(groupKeys))applyGroup(baseline,group);
       setInitialization('ready');
       state.dirty=false;$('saveState').dataset.i18n='current';$('saveState').textContent=t('current');
       if(retrying)$('save').focus?.();
       // Decorative effects are optional; they cannot invalidate loaded settings.
       try{SparkAppearance.attachGlint();}catch{}
     }catch{
+      if(disposed)return;
       setInitialization('failed');
       $('saveState').dataset.i18n='settingsLoadFailed';$('saveState').textContent=t('settingsLoadFailed');
       message(t('settingsLoadFailed'),true);
@@ -188,39 +244,65 @@ function initialize(){
 }
 $('retrySettings').addEventListener('click',()=>initialization==='failed'?initialize():undefined);
 for(const radio of document.querySelectorAll('input[name="aiMode"]')){
-  radio.addEventListener('change',()=>{if(initialization!=='ready')return;state.aiMode=currentMode();renderMode();markDirty();});
+  radio.addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.aiMode=currentMode();renderMode();markDirty();});
 }
 $('resetAppearance').addEventListener('click',async()=>{
-  if(initialization!=='ready'||preferencesBusy)return;
-  const hadEdits=state.dirty;
+  if(disposed||initialization!=='ready'||preferencesBusy)return;
   setPreferencesBusy(true);
+  let committed;
   try{
     state.uiTheme='system';$('uiTheme').value='system';I.setTheme('system');SparkVisualStyle.markThemePreview?.();
     state.uiBackdropColor=SparkAppearance.DEFAULT_COLOR;state.uiBackdropStrength=SparkAppearance.DEFAULT_STRENGTH;
     colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
-    markDirty();
-    const revision=editRevision;
-    const result=await SparkVisualStyle.reset();
-    if(!result?.ok){message(t('appearanceResetFailed'),true);return;}
-    if(!hadEdits&&revision===editRevision)markSaved();
-    message(t(revision===editRevision?'appearanceResetSaved':'savedEarlierEdits'));
-  }catch{message(t('appearanceResetFailed'),true);}
-  finally{await setPreferencesBusy(false);}
+    markDirty('theme');markDirty('wallpaper');
+    const revisions={...groupRevisions},request=commitRequest(['theme','wallpaper'],{resetStyle:true});
+    const result=await SparkVisualStyle.reset(async()=>{
+      if(disposed)throw new Error('Settings window closed');
+      committed=await chrome.runtime.sendMessage(request);
+      if(!committed?.ok)throw new Error('Settings reset was not committed');
+    });
+    if(disposed)return;
+    if(!result?.ok||!committed?.ok){commitFailure(committed,'appearanceResetFailed');return;}
+    acceptCommit(committed,request,revisions);
+    message(t('appearanceResetSaved')+(state.dirty?' '+t('settingsOtherEdits'):'')+(cleanupPending?' '+t('settingsCleanupPending'):''),cleanupPending);
+  }catch{if(!disposed)commitFailure(committed,'appearanceResetFailed');}
+  finally{if(!disposed)await setPreferencesBusy(false);}
 });
-$('uiLanguage').addEventListener('change',()=>{if(initialization!=='ready')return;state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);render();document.dispatchEvent(new Event('spark-language-changed'));markDirty();});
-$('uiTheme').addEventListener('change',()=>{if(initialization!=='ready')return;state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);SparkVisualStyle.markThemePreview?.();markDirty();});
-$('autoNext').addEventListener('change',()=>{if(initialization!=='ready')return;state.autoNext=$('autoNext').checked;markDirty();});
-$('activeProfile').addEventListener('change',()=>{if(initialization!=='ready')return;state.activeProfileId=$('activeProfile').value;renderLists();markDirty();});
+$('reloadSettings').addEventListener('click',async()=>{
+  if(disposed||initialization!=='ready'||preferencesBusy||!conflictGroups.size)return;
+  const groups=[...conflictGroups],revisions={...groupRevisions};
+  if(!confirm(t('settingsReloadConfirm')))return;
+  setPreferencesBusy(true);
+  try{
+    const stored=await chrome.storage.local.get(settingsKeys);
+    if(disposed)return;
+    const snapshot=storedSnapshot(stored);
+    for(const group of groups){
+      // A draft changed while this read was pending was not part of the consent.
+      if(groupRevisions[group]!==revisions[group])continue;
+      copyGroup(baseline,snapshot,group);applyGroup(snapshot,group);
+      dirtyGroups.delete(group);conflictGroups.delete(group);
+      if(group==='providers')updateLegacyState(stored);
+    }
+    updateDirtyState();
+    message(t(conflictGroups.size?'settingsReloadChanged':'settingsReloaded')+(state.dirty?' '+t('settingsOtherEdits'):''),conflictGroups.size>0);
+  }catch{if(!disposed)message(t('settingsReloadFailed'),true);}
+  finally{if(!disposed)await setPreferencesBusy(false);}
+});
+$('uiLanguage').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);renderLists();setKeyVisibility($('apiKey').type==='text');document.dispatchEvent(new Event('spark-language-changed'));markDirty('language');});
+$('uiTheme').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);SparkVisualStyle.markThemePreview?.();markDirty('theme');});
+$('autoNext').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.autoNext=$('autoNext').checked;markDirty('automation');});
+$('activeProfile').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.activeProfileId=$('activeProfile').value;renderLists();markDirty();});
 $('addProfile').addEventListener('click',()=>addProfile($('newProvider').value));
 $('removeProfile').addEventListener('click',()=>{
-  if(initialization!=='ready')return;
+  if(disposed||initialization!=='ready')return;
   const p=editing();if(!p)return;
   if(!confirm(t('deleteAsk',{name:p.name})))return;
   state.profiles=state.profiles.filter(x=>x.id!==p.id);
   if(state.activeProfileId===p.id)state.activeProfileId=state.profiles[0]?.id||'';
   state.editingId=state.profiles[0]?.id||'';render();markDirty();
 });
-$('provider').addEventListener('change',()=>{if(initialization!=='ready')return;
+$('provider').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;
   const p=editing();if(!p)return;
   const oldName=P.PRESETS[p.provider].label;
   const preset=P.PRESETS[$('provider').value];
@@ -233,7 +315,7 @@ $('provider').addEventListener('change',()=>{if(initialization!=='ready')return;
 });
 for(const name of attrs){
   $(name).addEventListener(name==='enabled'?'change':'input',()=>{
-    if(initialization!=='ready')return;
+    if(disposed||initialization!=='ready')return;
     const p=editing();if(!p)return;
     const field=name==='profileName'?'name':name;
     const value=name==='enabled'?$('enabled').checked:$(name).value;
@@ -252,15 +334,15 @@ for(const name of attrs){
   });
 }
 $('toggleKey').addEventListener('click',()=>{
-  if(initialization!=='ready')return;
+  if(disposed||initialization!=='ready')return;
   setKeyVisibility($('apiKey').type==='password');
 });
 $('testConnection').addEventListener('click',async()=>{
-  if(initialization!=='ready'||connectionPending)return;
+  if(disposed||initialization!=='ready'||connectionPending)return;
   const button=$('testConnection'),status=$('connectionStatus');
   const revision=++connectionRevision;
   connectionProfile=connectionKey(editing());connectionPending=true;
-  const current=()=>revision===connectionRevision&&connectionProfile===connectionKey(editing());
+  const current=()=>!disposed&&revision===connectionRevision&&connectionProfile===connectionKey(editing());
   button.disabled=true;status.textContent=t('connectionTesting');
   try {
     const profile=P.validateProfile(editing());
@@ -274,35 +356,40 @@ $('testConnection').addEventListener('click',async()=>{
   finally{if(current()){connectionPending=false;button.disabled=false;}}
 });
 function settingsSnapshot(){
-  return {aiProfiles:state.profiles.map(P.sanitizeProfile),aiMode:currentMode(),activeProfileId:state.activeProfileId,uiLanguage:state.uiLanguage,uiTheme:state.uiTheme,uiBackdropColor:state.uiBackdropColor,uiBackdropStrength:state.uiBackdropStrength,autoNext:state.autoNext};
+  return {aiProfiles:state.profiles.map(P.sanitizeProfile),aiMode:state.aiMode,activeProfileId:state.activeProfileId,uiLanguage:state.uiLanguage,uiTheme:state.uiTheme,uiBackdropColor:state.uiBackdropColor,uiBackdropStrength:state.uiBackdropStrength,autoNext:state.autoNext};
+}
+function commitRequest(groups,{migrateLegacy=false,cleanupLegacy=false,resetStyle=false}={}){
+  return {type:'SPARK_SETTINGS_COMMIT',groups:[...groups],expected:{...baseline,aiProfiles:baseline.aiProfiles.map(P.sanitizeProfile)},snapshot:settingsSnapshot(),migrateLegacy,cleanupLegacy,resetStyle,expectedModern};
 }
 $('save').addEventListener('click',async()=>{
-  if(initialization!=='ready'||preferencesBusy)return;
-  const revision=editRevision,snapshot=settingsSnapshot();
-  let failureMessage;
+  if(disposed||initialization!=='ready'||preferencesBusy)return;
+  const groups=[...dirtyGroups],revisions={...groupRevisions};
+  if(!groups.length&&!legacyMigrationPending&&!cleanupPending){message(t('settingsNoChanges'));return;}
+  const request=commitRequest(groups,{migrateLegacy:legacyMigrationPending,cleanupLegacy:cleanupPending}),snapshot=request.snapshot;
+  let failureMessage=t('settingsSaveFailed');
   setPreferencesBusy(true);
   try {
-    const selected=P.selectedProfiles({profiles:snapshot.aiProfiles,aiMode:snapshot.aiMode,activeProfileId:snapshot.activeProfileId});
-    if(snapshot.aiMode!=='offline'&&!selected.length)throw new Error(t('noAPISelected'));
-    if(snapshot.aiMode==='compare'&&selected.length<2)throw new Error(t('compareNeedsTwo'));
-    for(const p of selected)P.validateProfile(p);
-    // Validate, authorize and persist the same detached snapshot from this click.
-    const origins=[...new Set(selected.map(p=>P.originPattern(p.endpoint)))];
-    failureMessage=t('settingsSaveFailed');
-    if(origins.length){
-      const granted=await chrome.permissions.request({origins});
-      if(!granted){failureMessage=t('permissionsDenied');throw new Error(failureMessage);}
+    if(groups.includes('providers')||request.migrateLegacy){
+      const selected=P.selectedProfiles({profiles:snapshot.aiProfiles,aiMode:snapshot.aiMode,activeProfileId:snapshot.activeProfileId});
+      if(snapshot.aiMode!=='offline'&&!selected.length){failureMessage=t('noAPISelected');throw new Error('No profile selected');}
+      if(snapshot.aiMode==='compare'&&selected.length<2){failureMessage=t('compareNeedsTwo');throw new Error('Not enough profiles');}
+      for(const profile of selected)P.validateProfile(profile);
+      const origins=[...new Set(selected.map(profile=>P.originPattern(profile.endpoint)))];
+      // This must stay in the original click before the first awaited operation.
+      if(origins.length){
+        const granted=await chrome.permissions.request({origins});
+        if(!granted){failureMessage=t('permissionsDenied');throw new Error('Endpoint permission denied');}
+      }
     }
-    await chrome.storage.local.set(snapshot);
-    SparkVisualStyle.clearResetFailure?.();
-    let cleanupFailed=false;
-    try{await chrome.storage.local.remove(['apiKey','model','useAI']);}catch{cleanupFailed=true;}
-    const unchanged=revision===editRevision;
-    if(unchanged)markSaved();
-    const savedMessage=unchanged?t('savedProfiles',{n:snapshot.aiProfiles.length,mode:snapshot.aiMode}):t('savedEarlierEdits');
-    message(cleanupFailed?`${savedMessage} ${t('settingsCleanupPending')}`:savedMessage,cleanupFailed);
-  }catch(error){message(failureMessage||error.message||t('settingsSaveFailed'),true);}
-  finally{await setPreferencesBusy(false);}
+    if(disposed)return;
+    const result=await chrome.runtime.sendMessage(request);
+    if(disposed)return;
+    if(!result?.ok){commitFailure(result);return;}
+    acceptCommit(result,request,revisions);
+    const savedMessage=t('saved')+(state.dirty?' '+t('settingsOtherEdits'):'');
+    message(result.cleanupFailed?`${savedMessage} ${t('settingsCleanupPending')}`:savedMessage,!!result.cleanupFailed);
+  }catch{if(!disposed)message(failureMessage,true);}
+  finally{if(!disposed)await setPreferencesBusy(false);}
 });
 for(const link of document.querySelectorAll('[data-nav]')){
   link.addEventListener('click',()=>{
