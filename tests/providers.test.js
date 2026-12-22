@@ -10,8 +10,8 @@ const payload={title:'Exercise',questions:[
 const answer=(id,value,confidence='high')=>({id,answer:value,confidence,explanation:'ok'});
 function profile(p='openai',id='main'){const x=P.newProfile(p,id);if(p!=='ollama')x.apiKey='test-secret';return x;}
 
-test('has seven editable provider templates with full endpoints',()=>{
-  assert.equal(Object.keys(P.PRESETS).length,7);
+test('has ten editable provider templates with full endpoints',()=>{
+  assert.equal(Object.keys(P.PRESETS).length,10);
   for(const [key,val] of Object.entries(P.PRESETS)){
     if(key!=='custom')assert.equal(new URL(val.endpoint).pathname.endsWith('/chat/completions'),true);
   }
@@ -145,4 +145,16 @@ test('provider choices start with the new default and preserve existing IDs',()=
   assert.equal(P.normalizeSettings({apiKey:'dummy'}).profiles[0].model,'gpt-4o-mini');
   const saved={...profile(),model:'user-model'};
   assert.equal(P.normalizeSettings({aiProfiles:[saved]}).profiles[0].model,'user-model');
+});
+
+test('fresh installs suggest only free OpenRouter IDs and never invent a credential',()=>{
+  const fresh=P.normalizeSettings({});
+  assert.equal(fresh.aiMode,'offline');
+  assert.equal(fresh.profiles[0].model,'openrouter/free');
+  assert.equal(fresh.profiles[0].apiKey,'');
+  assert.equal(fresh.profiles[0].id,P.normalizeSettings({}).profiles[0].id);
+  assert.equal(P.newProfile().provider,'openrouter');
+  assert.ok(P.modelChoices('openrouter').every(id=>id==='openrouter/free'||id.endsWith(':free')));
+  assert.equal(P.normalizeSettings({aiProfiles:[]}).profiles.length,0);
+  assert.equal(P.normalizeSettings({apiKey:'dummy'}).profiles[0].provider,'openai');
 });

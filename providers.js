@@ -3,19 +3,23 @@
 (function (root) {
   'use strict';
   const PRESETS = Object.freeze({
-    openai: {label:'OpenAI',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-5.4-mini',responseFormat:'json_schema'},
-    openrouter: {label:'OpenRouter',endpoint:'https://openrouter.ai/api/v1/chat/completions',model:'openai/gpt-5.4-mini',responseFormat:'json_object'},
+    openrouter: {label:'OpenRouter',endpoint:'https://openrouter.ai/api/v1/chat/completions',model:'openrouter/free',responseFormat:'prompt_only'},
     groq: {label:'Groq',endpoint:'https://api.groq.com/openai/v1/chat/completions',model:'openai/gpt-oss-20b',responseFormat:'json_object'},
-    deepseek: {label:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model:'deepseek-flash',responseFormat:'json_object'},
     gemini: {label:'Google Gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-3.5-flash-lite',responseFormat:'json_object'},
+    nvidia: {label:'NVIDIA NIM',endpoint:'https://integrate.api.nvidia.com/v1/chat/completions',model:'nvidia/nemotron-3.5-lightning-30b-a3b',responseFormat:'prompt_only'},
+    mistral: {label:'Mistral AI',endpoint:'https://api.mistral.ai/openai/v1/chat/completions',model:'mistral-small-latest',responseFormat:'json_object'},
     ollama: {label:'Ollama',endpoint:'http://localhost:11434/v1/chat/completions',model:'llama3.2',responseFormat:'prompt_only'},
+    cerebras: {label:'Cerebras',endpoint:'https://api.cerebras.ai/v1/chat/completions',model:'gpt-oss-120b',responseFormat:'prompt_only'},
+    openai: {label:'OpenAI',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-5.4-mini',responseFormat:'json_schema'},
+    deepseek: {label:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model:'deepseek-flash',responseFormat:'json_object'},
     custom: {label:'Custom (OpenAI-compatible)',endpoint:'',model:'',responseFormat:'prompt_only'}
   });
   // Suggestions only. Custom IDs and previously saved profiles stay editable.
   const alternatives={
-    openai:['gpt-5.4'],openrouter:['openai/gpt-5.4'],
-    groq:['openai/gpt-oss-120b'],deepseek:['deepseek-v4-pro'],
-    gemini:['gemini-3.6-flash'],ollama:['qwen3']
+    openai:['gpt-5.4'],openrouter:['nvidia/nemotron-3.5-lightning:free','nvidia/nemotron-3.5-super-vl:free','nvidia/nemotron-3-ultra-550b-a55b:free'],
+    groq:['openai/gpt-oss-120b','qwen/qwen3.8-27b'],deepseek:['deepseek-v4-pro'],
+    nvidia:['nvidia/nemotron-3-super-120b-a12b'],mistral:['mistral-large-4-0'],cerebras:['inkling-2-small'],
+    gemini:['gemini-3.1-flash-lite','gemini-helium'],ollama:['qwen3']
   };
   function modelChoices(provider){
     if(!Object.hasOwn(PRESETS,provider)||provider==='custom')return [];
@@ -32,7 +36,7 @@
       required:['id','answer','confidence','explanation']}}}, required:['answers']
   };
   const norm = s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[’]/g,"'").replace(/\s+/g,' ').trim();
-  function newProfile(provider='openai', id='') {
+  function newProfile(provider='openrouter', id='') {
     const key=Object.hasOwn(PRESETS,provider)?provider:'custom';
     const p=PRESETS[key];
     return {id:id||'profile-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),
@@ -54,6 +58,11 @@
       });
       return {aiMode:AI_MODES.includes(storage.aiMode)?storage.aiMode:'offline',
         activeProfileId:ids.has(storage.activeProfileId)?storage.activeProfileId:(profiles[0]?.id||''),profiles};
+    }
+    // A stable ID keeps independent Settings windows on the same unsaved baseline.
+    if(!['apiKey','model','useAI'].some(key=>storage[key]!==undefined)){
+      const starter=newProfile('openrouter','starter-free');
+      return {aiMode:'offline',activeProfileId:starter.id,profiles:[starter]};
     }
     // Upgrade in memory without editing storage. Old API settings remain usable
     // until saved through the new options page.
