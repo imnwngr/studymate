@@ -105,6 +105,28 @@ async function scanPage() {
   } catch(error) {status(errString(error),'error');return false;}
   finally {$('scan').disabled=false;}
 }
+function renderQuestionHeader(question,index) {
+  const head=el('summary','question-head');
+  const number=index+1;
+  const headline=el('span','question-headline');
+  const preview=(question.localContext||question.context||'').replace(/\s+/g,' ').trim();
+  headline.append(el('span','question-label',`${t('question')} ${number}`),
+    el('span','question-summary',preview));
+  const badge=el('span','question-answer-badge',t('answered'));
+  badge.hidden=true;
+  badge.id='badge-'+question.id;
+  const svgNS='http://www.w3.org/2000/svg';
+  const chevron=document.createElementNS(svgNS,'svg');
+  chevron.setAttribute('class','ui-icon question-chevron');
+  chevron.setAttribute('viewBox','0 0 24 24');
+  const path=document.createElementNS(svgNS,'path');
+  path.setAttribute('d','m6 9 6 6 6-6');
+  chevron.append(path);
+  const end=el('span','question-end');
+  end.append(badge,chevron);
+  head.append(el('span','question-index',String(number).padStart(2,'0')),headline,end);
+  return head;
+}
 function render() {
   const root=$('questions');root.replaceChildren();
   const fragment=document.createDocumentFragment();
@@ -112,18 +134,7 @@ function render() {
     const card=el('details','question-card');
     card.open=index===0;
     card.id='card-'+q.id;
-    const head=el('summary','question-head');
-    head.append(el('span','question-index',String(index+1).padStart(2,'0')));
-    const main=el('span','question-headline');
-    main.append(el('span','question-label',`${t('question')} ${index+1}`));
-    const short=(q.localContext||q.context||'').replace(/\s+/g,' ').trim();
-    main.append(el('span','question-summary',short));
-    const end=el('span','question-end');
-    const badge=el('span','question-answer-badge',t('answered'));badge.hidden=true;badge.id='badge-'+q.id;
-    const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');
-    chevron.setAttribute('class','ui-icon question-chevron');chevron.setAttribute('viewBox','0 0 24 24');
-    const poly=document.createElementNS('http://www.w3.org/2000/svg','path');poly.setAttribute('d','m6 9 6 6 6-6');chevron.append(poly);
-    end.append(badge,chevron);head.append(main,end);card.append(head);
+    card.append(renderQuestionHeader(q,index));
     const body=el('div','question-body');
     if(q.kind==='audioRecording'){
       body.append(el('span','question-kind',t('kindAudioRecording')),
@@ -146,10 +157,9 @@ function render() {
     }
     input.id='answer-'+q.id;
     input.addEventListener('input',()=>{
-      const prev=state.answers.get(q.id)||{};
       state.answers.set(q.id,{id:q.id,answer:input.value,confidence:'high',source:'user',explanation:t('manuallyEdited')});
       updateCardState(q.id,input.value);state.lastApplyVerified=false;$('submitNext').disabled=true;
-      });
+    });
     line.append(lbl,input);body.append(line);
     const hint=el('p','explanation');hint.id='explain-'+q.id;
     if(!q.applyable) hint.textContent=t('manualOnly');
