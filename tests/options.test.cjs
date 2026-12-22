@@ -132,3 +132,10 @@ for(const field of ['autoNext','enabled','activeProfile','profileName','endpoint
 test('storage write errors do not render underlying configuration details',async()=>{
   const s=setup({persist:async()=>{throw Error('dummy-sensitive-value');}});await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.doesNotMatch(s.nodes.get('message').textContent,/dummy-sensitive-value/);assert.equal(vm.runInContext('state.dirty',s.context),true);
 });
+test('legacy-only configuration survives failed saving and cleanup, then migrates safely on retry',async()=>{
+  const initial={apiKey:'dummy-legacy-key',model:'dummy-legacy-model',useAI:true,uiTheme:'dark'};let failWrite=true,failCleanup=true;
+  const s=setup({initial,persist:async()=>{if(failWrite)throw Error('write failed');},cleanup:async()=>{if(failCleanup)throw Error('cleanup failed');}});await s.ready();assert.equal(s.nodes.get('apiKey').value,'dummy-legacy-key');assert.equal(s.nodes.get('model').value,'dummy-legacy-model');assert.equal(s.writes.length,0);
+  await s.change('uiTheme','light','change');await s.click('save');assert.deepEqual(s.stored,initial);assert.equal(s.removals.length,0);
+  failWrite=false;await s.click('save');assert.equal(s.stored.aiProfiles[0].id,'legacy-openai');assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-legacy-key');assert.equal(s.stored.aiProfiles[0].model,'dummy-legacy-model');assert.equal(s.stored.apiKey,'dummy-legacy-key');assert.match(s.nodes.get('message').textContent,/cleanup/i);
+  failCleanup=false;await s.click('save');assert.equal('apiKey' in s.stored,false);assert.equal('model' in s.stored,false);assert.equal('useAI' in s.stored,false);assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-legacy-key');assert.equal(s.nodes.get('save').disabled,false);
+});
