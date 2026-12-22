@@ -251,7 +251,12 @@ async function startRecording() {
       if(!acquired)throw Error('This tab is already recording in another Inspector window. Stop it first.');
     }
     recorderError=null;stopRequested=false;sourceLost=false;
-    sourceOrigin=new URL((await chrome.tabs.get(tabId)).url).origin;
+    try {sourceOrigin=new URL((await chrome.tabs.get(tabId)).url).origin;}
+    catch(error){
+      // Startup can fail after taking the lock but before a recording owns it.
+      releaseLock?.();releaseLock=null;
+      throw error;
+    }
     recordedFrames = new Map();
     recordingStartedAt = new Date().toISOString();
     sessionPhase=$('phase')?.value || 'manual-reference';

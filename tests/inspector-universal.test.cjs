@@ -88,6 +88,27 @@ test('another Inspector window holding the session lock blocks recording',async(
   const h=await harness({navigator:{locks:{request:async(_name,_opts,fn)=>fn(null)}}});await h.handlers.startTrace();
   assert.match(h.node('status').textContent,/already recording/);assert.ok(!h.actions.some(a=>a.type==='SPARK_INSPECT_TRACE_START'));
 });
+test('a source tab failure during startup releases the recording lock for retry',async()=>{
+  let h,held=false,closeOnAcquire=true;
+  const navigator={locks:{async request(name,_options,callback){
+    if(held)return callback(null);
+    held=true;
+    if(closeOnAcquire){h.state.closed=true;closeOnAcquire=false;}
+    try{return await callback({name});}finally{held=false;}
+  }}};
+  h=await harness({navigator});
+  await h.handlers.startTrace();
+  assert.match(h.node('status').textContent,/Tab closed/);
+  assert.equal(h.node('startTrace').disabled,false);
+  assert.equal(held,false);
+  assert.ok(!h.actions.some(action=>action.type==='SPARK_INSPECT_TRACE_START'));
+  h.state.closed=false;
+  await h.handlers.startTrace();
+  assert.ok(h.actions.some(action=>action.type==='SPARK_INSPECT_TRACE_START'));
+  assert.equal(held,true);
+  await h.handlers.stopTrace();
+  assert.equal(held,false);
+});
 test('invalid explicit source never falls back to an unrelated tab',async()=>{
   const h=await harness({url:'chrome://settings/'});await h.handlers.startTrace();assert.equal(h.actions.length,0);assert.match(h.node('status').textContent,/Error/);
 });
