@@ -71,11 +71,11 @@
 
   function t(key,params={}){
     // Supplemental English copy takes precedence over the original locale catalog.
-    let text=supplementalCopy[language][key]??supplementalCopy.en[key]??baseCopy[language][key]??en[key]??key;
-    for(const [name,value] of Object.entries(params)){
-      text=text.replaceAll(`{${name}}`,String(value));
-    }
-    return text;
+    const text=supplementalCopy[language][key]??supplementalCopy.en[key]??baseCopy[language][key]??en[key]??key;
+    const values=new Map(Object.entries(params));
+    // Replace only original placeholders, never substitution syntax or tokens in inserted values.
+    return text.replace(/\{([^{}]*)\}/g,(placeholder,name)=>
+      values.has(name)?String(values.get(name)):placeholder);
   }
   function apply(root=document){
     for(const node of root.querySelectorAll('[data-i18n]')){

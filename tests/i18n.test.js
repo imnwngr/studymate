@@ -116,6 +116,28 @@ test('interpolation preserves repeated, falsy, and unfilled parameters',()=>{
   assert.equal(engine.t('editProfile',{name:'Tiếng Việt · 繁體中文'}),'Edit Tiếng Việt · 繁體中文');
   assert.equal(engine.t('count',{n:3}),'3 items recognised · frame {frame}');
 });
+
+for(const locale of ['en','vi','zh-CN','zh-TW']){
+  test(`interpolation treats replacement strings as literal text in ${locale}`,()=>{
+    const {engine}=languageEngine();
+    engine.setLanguage(locale);
+    const template=engine.t('editProfile');
+    for(const value of ['$&','$$',"$`","$'",'$1','AI $&','Tiếng Việt · 简体中文 · 繁體中文 · 🎨','',0,false]){
+      assert.equal(engine.t('editProfile',{name:value}),template.replace('{name}',()=>String(value)));
+      assert.equal(engine.t('{name}/{name}',{name:value}),`${value}/${value}`);
+    }
+  });
+  test(`interpolation uses one pass and preserves missing placeholders in ${locale}`,()=>{
+    const {engine}=languageEngine();
+    engine.setLanguage(locale);
+    assert.equal(engine.t('{first} {second} {first} {missing}',{first:'{second}',second:'literal'}),
+      '{second} literal {second} {missing}');
+    assert.equal(engine.t('{first} {second}',{second:'literal',first:'{second}'}),'{second} literal');
+    assert.equal(engine.t('count',{n:0,frame:'$&'}),engine.t('count').replace('{n}','0').replace('{frame}',()=>'$&'));
+    assert.equal(engine.t('{inherited} {own}',Object.assign(Object.create({inherited:'hidden'}),{own:false})),
+      '{inherited} false');
+  });
+}
 test('applying a subtree localizes only its selected text and attributes',()=>{
   const {engine,document}=languageEngine();
   engine.setLanguage('vi');
