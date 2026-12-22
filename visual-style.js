@@ -17,7 +17,7 @@
     for(const radio of document.querySelectorAll('input[name="uiVisualStyle"]'))radio.checked=radio.value===selected;
     return selected;
   }
-  function announce(key){const node=document.getElementById('styleSaveStatus');if(node)node.textContent=globalThis.SparkI18n?.t(key)||key;}
+  function announce(key){const node=document.getElementById('styleSaveStatus');if(node)node.textContent=key?(globalThis.SparkI18n?.t(key)||key):'';}
   async function refreshStyle(revision=selectionRevision){
     const refresh=++refreshRevision;
     try{
@@ -27,6 +27,7 @@
   }
   function persist(patch){
     const revision=++selectionRevision;
+    announce('');
     pendingWrites++;
     // Every appearance selection, including reset, shares this ordered queue.
     writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set(patch)).finally(()=>{pendingWrites--;});

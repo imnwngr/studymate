@@ -2,8 +2,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('visual-style.js','utf8');
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
-function harness({stored={},read,write,cachedMode}={}){
-  const data={uiVisualStyle:'liquid-glass',uiTheme:'dark',aiProfiles:[{id:'dummy-profile'}],...stored},events={},listeners=[],cache=new Map(),status={textContent:''},root={dataset:{}};
+function harness({stored={},read,write,cachedMode,shared}={}){
+  const data=shared||{uiVisualStyle:'liquid-glass',uiTheme:'dark',aiProfiles:[{id:'dummy-profile'}],...stored},events={},listeners=[],cache=new Map(),status={textContent:''},root={dataset:{}};
   if(cachedMode)cache.set('spark.appearance-mode',cachedMode);
   let reads=0;
   const radios=['liquid-glass','editorial-studio','signal-instrument','paper-atelier'].map(value=>({value,checked:false,addEventListener:(name,f)=>events[value]=f}));
@@ -70,4 +70,18 @@ test('an explicit theme reset or change wins over a delayed bootstrap theme',asy
     initial.resolve({uiVisualStyle:'editorial-studio',uiTheme:'dark'});await s.api.ready;await saving;
     assert.equal(s.root.dataset.theme,reset?'system':'light');assert.notEqual(s.cache.get('spark.appearance-mode'),'dark');
   }
+});
+
+test('a new selection clears the previous save announcement while its write is pending',async()=>{
+  const gate=deferred(),started=deferred();const s=harness({write:patch=>{if(patch.uiVisualStyle==='paper-atelier'){started.resolve();return gate.promise;}}});await s.api.ready;
+  await s.api.save('editorial-studio');assert.equal(s.status.textContent,'styleSaved');
+  const saving=s.api.save('paper-atelier');await started.promise;assert.equal(s.status.textContent,'');gate.resolve();await saving;assert.equal(s.status.textContent,'styleSaved');
+});
+test('two Settings windows converge to storage even when earlier change events arrive late',async()=>{
+  const shared={uiVisualStyle:'liquid-glass',uiTheme:'dark'},gate=deferred(),started=deferred();
+  const first=harness({shared,write:()=>{started.resolve();return gate.promise;}}),second=harness({shared});await Promise.all([first.api.ready,second.api.ready]);
+  const saving=first.api.save('editorial-studio');await started.promise;await second.api.save('paper-atelier');await first.emit('paper-atelier');
+  assert.equal(first.root.dataset.visualStyle,'editorial-studio');gate.resolve();await saving;
+  await Promise.all([first.emit('paper-atelier'),second.emit('paper-atelier')]);
+  assert.equal(shared.uiVisualStyle,'editorial-studio');assert.equal(first.root.dataset.visualStyle,shared.uiVisualStyle);assert.equal(second.root.dataset.visualStyle,shared.uiVisualStyle);
 });
