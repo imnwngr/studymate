@@ -129,7 +129,7 @@ function setInitialization(next){
   document.documentElement.dataset.settingsState=next;
   $('settingsContent').inert=next!=='ready';
   $('settingsContent').setAttribute('aria-busy',String(next==='initializing'));
-  $('retrySettings').hidden=next!=='failed';
+  $('retrySettings').hidden=next!=='failed';$('save').hidden=next==='failed';
   $('retrySettings').disabled=next==='initializing';
   setPreferencesBusy(preferencesBusy);
 }

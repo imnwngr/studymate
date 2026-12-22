@@ -53,7 +53,7 @@ test('empty initialized settings are distinct from failed reads',async()=>{
 for(const stage of ['access','storage'])test(`failed ${stage} initialization preserves data and Retry recovers without duplicate controls`,async()=>{
   let failures=2;const fail=async()=>{if(failures-->0)throw Error('sensitive dummy configuration must not appear');};
   const s=setup(stage==='access'?{access:fail}:{read:async(keys,stored)=>{await fail();return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});const before=structuredClone(s.stored);
-  await s.ready();assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('retrySettings').hidden,false);assert.doesNotMatch(s.nodes.get('message').textContent,/sensitive dummy/);
+  await s.ready();assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('retrySettings').hidden,false);assert.equal(s.nodes.get('save').hidden,true);assert.doesNotMatch(s.nodes.get('message').textContent,/sensitive dummy/);
   const count=s.nodes.get('provider').children.length;await s.click('save');await s.click('resetAppearance');assert.deepEqual(s.stored,before);assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);
   await s.click('retrySettings');assert.equal(s.nodes.get('save').disabled,true);await s.click('retrySettings');assert.equal(s.nodes.get('save').disabled,false);assert.equal(s.nodes.get('retrySettings').hidden,true);assert.equal(s.nodes.get('provider').children.length,count);assert.deepEqual(s.stored,before);
 });
