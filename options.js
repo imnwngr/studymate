@@ -99,6 +99,30 @@ function addProfile(provider){
 }
 // All values included in Save must come from a successful configuration read.
 const settingsKeys=['aiProfiles','aiMode','activeProfileId','apiKey','model','useAI','uiLanguage','uiTheme','uiBackdropColor','uiBackdropStrength','autoNext'];
+const preferenceKeys=['uiLanguage','uiTheme','uiBackdropColor','uiBackdropStrength','autoNext'];
+let preferenceRefresh=0;
+function normalizedPreferences(stored){
+  return {uiLanguage:I.languages.includes(stored.uiLanguage)?stored.uiLanguage:'en',uiTheme:['light','dark','system'].includes(stored.uiTheme)?stored.uiTheme:'system',uiBackdropColor:SparkAppearance.normalizeColor(stored.uiBackdropColor),uiBackdropStrength:SparkAppearance.normalizeStrength(stored.uiBackdropStrength??SparkAppearance.DEFAULT_STRENGTH),autoNext:stored.autoNext!==false};
+}
+function applyPreferences(preferences){
+  Object.assign(state,preferences);
+  I.setLanguage(state.uiLanguage);I.setTheme(state.uiTheme);
+  SparkVisualStyle.markThemePreview?.(state.uiTheme);
+  colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
+  $('uiLanguage').value=state.uiLanguage;$('uiTheme').value=state.uiTheme;$('autoNext').checked=state.autoNext;
+}
+chrome.storage.onChanged?.addListener(async(changes,area)=>{
+  if(area!=='local'||!preferenceKeys.some(key=>Object.hasOwn(changes,key)))return;
+  if(initialization!=='ready'||state.dirty||preferencesBusy)return;
+  const revision=editRevision,refresh=++preferenceRefresh;
+  try{
+    const stored=await chrome.storage.local.get(preferenceKeys);
+    // Saved values can refresh a clean form, never a newer local preview.
+    if(initialization!=='ready'||state.dirty||preferencesBusy||revision!==editRevision||refresh!==preferenceRefresh)return;
+    applyPreferences(normalizedPreferences(stored));render();
+  }catch{} // Keep the current form if a refresh fails; never write defaults.
+});
+
 populateProviders($('newProvider'));populateProviders($('provider'));
 function setInitialization(next){
   initialization=next;
@@ -118,13 +142,9 @@ function initialize(){
       if(chrome.storage.local.setAccessLevel)await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
       const stored=await chrome.storage.local.get(settingsKeys);
       const config=P.normalizeSettings(stored);
-      const preferences={uiLanguage:I.languages.includes(stored.uiLanguage)?stored.uiLanguage:'en',uiTheme:['light','dark','system'].includes(stored.uiTheme)?stored.uiTheme:'system',uiBackdropColor:SparkAppearance.normalizeColor(stored.uiBackdropColor),uiBackdropStrength:SparkAppearance.normalizeStrength(stored.uiBackdropStrength??SparkAppearance.DEFAULT_STRENGTH),autoNext:stored.autoNext!==false};
-      Object.assign(state,config,preferences);
+      Object.assign(state,config);
       state.editingId=config.activeProfileId||config.profiles[0]?.id||'';
-      I.setLanguage(state.uiLanguage);I.setTheme(state.uiTheme);
-      SparkVisualStyle.markThemePreview?.(state.uiTheme);
-      colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
-      $('uiLanguage').value=state.uiLanguage;$('uiTheme').value=state.uiTheme;$('autoNext').checked=state.autoNext;
+      applyPreferences(normalizedPreferences(stored));
       render();
       setInitialization('ready');
       state.dirty=false;$('saveState').dataset.i18n='current';$('saveState').textContent=t('current');

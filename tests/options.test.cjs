@@ -101,3 +101,15 @@ for(const ok of [true,false])test(`Reset ${ok?'success':'failure'} preserves the
 test('successful Reset alone does not leave a false unsaved state',async()=>{
   const s=setup();await s.ready();await s.click('resetAppearance');assert.equal(vm.runInContext('state.dirty',s.context),false);assert.match(s.nodes.get('message').textContent,/reset.*saved/i);
 });
+test('clean Settings follows saved appearance updates but retains newer local edits',async()=>{
+  const s=setup();await s.ready();s.stored.uiTheme='light';s.stored.uiLanguage='vi';s.stored.uiBackdropColor='#aabbcc';await s.emit({uiTheme:{newValue:'light'}});assert.equal(s.nodes.get('uiTheme').value,'light');assert.equal(s.nodes.get('uiLanguage').value,'vi');assert.equal(vm.runInContext('state.uiBackdropColor',s.context),'#aabbcc');await s.change('uiTheme','system','change');s.stored.uiTheme='dark';await s.emit({uiTheme:{newValue:'dark'}});assert.equal(s.nodes.get('uiTheme').value,'system');assert.equal(vm.runInContext('state.dirty',s.context),true);
+});
+test('a late appearance refresh cannot replace a new form edit',async()=>{
+  const gate=deferred(),reading=deferred();let reads=0;const s=setup({read:async(keys,stored)=>{const result=Object.fromEntries(keys.map(k=>[k,stored[k]]));if(++reads>1){reading.resolve();await gate.promise;}return result;}});await s.ready();s.stored.uiTheme='light';const updating=s.emit({uiTheme:{newValue:'light'}});await reading.promise;await s.change('uiTheme','system','change');gate.resolve();await updating;assert.equal(s.nodes.get('uiTheme').value,'system');
+});
+test('out-of-order external appearance reads retain the latest accepted snapshot',async()=>{
+  const gates=[deferred(),deferred()];let reads=0;const s=setup({read:async(keys,stored)=>{const values=Object.fromEntries(keys.map(k=>[k,stored[k]]));if(reads++)await gates[reads-2].promise;return values;}});await s.ready();s.stored.uiTheme='light';const earlier=s.emit({uiTheme:{newValue:'light'}});s.stored.uiTheme='system';const later=s.emit({uiTheme:{newValue:'system'}});gates[1].resolve();await later;gates[0].resolve();await earlier;assert.equal(s.nodes.get('uiTheme').value,'system');assert.equal(s.writes.length,0);
+});
+test('failed external refresh leaves the form intact and does not write defaults',async()=>{
+  let reads=0;const s=setup({read:async(keys,stored)=>{if(reads++)throw Error('refresh failed');return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});await s.ready();await s.emit({uiTheme:{newValue:'light'}});assert.equal(s.nodes.get('uiTheme').value,'dark');assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);
+});
