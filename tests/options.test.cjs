@@ -34,3 +34,8 @@ test('provider and endpoint changes continue clearing keys and preserving profil
 test('key visibility updates translated button text and accessibility label together',async()=>{
   const s=setup();await s.ready();await s.click('toggleKey');assert.equal(s.nodes.get('apiKey').type,'text');assert.equal(s.nodes.get('toggleKey').textContent,'Hide');assert.equal(s.nodes.get('toggleKey')['aria-label'],'Hide API key');await s.click('toggleKey');assert.equal(s.nodes.get('apiKey').type,'password');
 });
+test('appearance reset and settings save cannot run conflicting writes concurrently',async()=>{
+  const reset=deferred();const s=setup({reset:()=>reset.promise});await s.ready();const resetting=s.click('resetAppearance');
+  assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('resetAppearance').disabled,true);reset.resolve();await resetting;assert.equal(s.nodes.get('save').disabled,false);
+  const permission=deferred();const other=setup({request:()=>permission.promise});await other.ready();const saving=other.click('save');assert.equal(other.nodes.get('resetAppearance').disabled,true);permission.resolve(true);await saving;assert.equal(other.nodes.get('resetAppearance').disabled,false);
+});

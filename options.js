@@ -5,6 +5,10 @@ const P=SparkProviders;
 const state={aiMode:'offline',activeProfileId:'',profiles:[],editingId:'',dirty:false,uiLanguage:'en',uiTheme:'system',uiBackdropColor:SparkAppearance.DEFAULT_COLOR,uiBackdropStrength:SparkAppearance.DEFAULT_STRENGTH,autoNext:true};
 const colorStudio=SparkColorStudio.mount(({color,strength})=>{state.uiBackdropColor=color;state.uiBackdropStrength=strength;markDirty();});
 const attrs=['profileName','endpoint','model','apiKey','responseFormat','enabled'];
+let preferencesBusy=false;
+function setPreferencesBusy(busy){
+  preferencesBusy=busy;$('save').disabled=busy;$('resetAppearance').disabled=busy;
+}
 
 function message(text,bad=false){
   const e=$('message');e.hidden=false;e.textContent=text;e.className='status settings-toast '+(bad?'error':'success');
@@ -107,10 +111,14 @@ for(const radio of document.querySelectorAll('input[name="aiMode"]')){
   radio.addEventListener('change',()=>{state.aiMode=currentMode();renderMode();markDirty();});
 }
 $('resetAppearance').addEventListener('click',async()=>{
-  state.uiTheme='system';$('uiTheme').value='system';I.setTheme('system');
-  colorStudio.set(SparkAppearance.DEFAULT_COLOR,SparkAppearance.DEFAULT_STRENGTH,true);
-  markDirty();
-  await SparkVisualStyle.reset();
+  if(preferencesBusy)return;
+  setPreferencesBusy(true);
+  try{
+    state.uiTheme='system';$('uiTheme').value='system';I.setTheme('system');
+    colorStudio.set(SparkAppearance.DEFAULT_COLOR,SparkAppearance.DEFAULT_STRENGTH,true);
+    markDirty();
+    await SparkVisualStyle.reset();
+  }finally{setPreferencesBusy(false);}
 });
 $('uiLanguage').addEventListener('change',()=>{state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);render();document.dispatchEvent(new Event('spark-language-changed'));markDirty();});
 $('uiTheme').addEventListener('change',()=>{state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);markDirty();});
@@ -170,7 +178,8 @@ $('testConnection').addEventListener('click',async()=>{
   finally{button.disabled=false;}
 });
 $('save').addEventListener('click',async()=>{
-  const button=$('save');button.disabled=true;
+  if(preferencesBusy)return;
+  setPreferencesBusy(true);
   try {
     state.aiMode=currentMode();
     const selected=P.selectedProfiles(state);
@@ -188,7 +197,7 @@ $('save').addEventListener('click',async()=>{
     await chrome.storage.local.remove(['apiKey','model','useAI']);
     markSaved();message(t('savedProfiles',{n:aiProfiles.length,mode:state.aiMode}));
   }catch(error){message(error.message||String(error),true);}
-  finally{button.disabled=false;}
+  finally{setPreferencesBusy(false);}
 });
 for(const link of document.querySelectorAll('[data-nav]')){
   link.addEventListener('click',()=>{
