@@ -79,16 +79,55 @@ function acceptCommit(result,request,revisions){
 }
 function editing(){return state.profiles.find(p=>p.id===state.editingId);}
 function currentMode(){return document.querySelector('input[name="aiMode"]:checked')?.value||'offline';}
+// Public credential portals are fixed destinations. Never construct a link from a user endpoint.
+const portals={
+  openrouter:['freeRoute','https://openrouter.ai/settings/keys'],
+  groq:['freePlan','https://console.groq.com/keys'],
+  gemini:['freePlan','https://aistudio.google.com/apikey'],
+  nvidia:['prototype','https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/build'],
+  mistral:['freePlan','https://console.mistral.ai/home?profile_dialog=api-keys'],
+  cerebras:['trialOnly','https://cloud.cerebras.ai/'],
+  openai:['paidPlan','https://platform.openai.com/api-keys'],
+  deepseek:['paidPlan','https://platform.deepseek.com/api_keys'],
+  ollama:['localRun'],custom:['checkPlan']
+};
+function providerOption(id){
+  return providerLabel(id)+' · '+t(portals[id][0]);
+}
+function updateAccess(){
+  const p=editing(),link=$('keyPortal');
+  if(!p)return;
+  const official=p.endpoint.trim()===P.PRESETS[p.provider].endpoint;
+  const [plan,href]=official?portals[p.provider]:portals.custom;
+  const known=P.modelChoices(p.provider).includes(p.model);
+  const tier=known||plan==='paidPlan'||plan==='trialOnly'?plan:'checkPlan';
+  $('accessTier').textContent=t(tier);
+  link.hidden=!href;
+  if(href)link.href=href;
+  else link.removeAttribute?.('href');
+  link.textContent=t('getKey')+' ↗';
+  link.setAttribute('aria-label',t('getKey')+' · '+providerLabel(p.provider));
+  const note=tier==='freeRoute'&&p.model==='openrouter/free'?'routerTip':
+    tier==='trialOnly'?'trialTip':tier==='localRun'?'localTip':
+    tier==='checkPlan'?'manualTip':tier==='paidPlan'?'testCost':'tierTip';
+  $('accessNote').textContent=t(note);
+  $('keySteps').textContent=href?t(p.provider==='nvidia'?'nvKey':p.provider==='cerebras'?'cbKey':'keySteps'):'';
+  $('testCost').textContent=t(tier==='freeRoute'?'freeTest':tier==='localRun'?'localTest':'testCost');
+  const active=state.aiMode==='single'&&state.activeProfileId===p.id;
+  $('useSingle').disabled=active;
+  $('useSingle').textContent=t(active?'activeAI':'activateAI');
+}
 function providerLabel(id){
   return id==='custom'?t('customProvider'):P.PRESETS[id]?.label||t('customProvider');
 }
 function localizeProviders(){
   for(const select of [$('provider'),$('newProvider')]){
-    for(const option of select.children)option.textContent=providerLabel(option.value);
+    for(const option of select.children)option.textContent=providerOption(option.value);
   }
   renderChoices();
 }
 function highlightModel(){
+  updateAccess();
   for(const button of $('modelChoices').children){
     button.setAttribute('aria-pressed',String(button.value===editing()?.model));
   }
@@ -112,10 +151,11 @@ function renderChoices(){
 }
 function populateProviders(select){
   for(const [value,preset] of Object.entries(P.PRESETS)){
-    const o=document.createElement('option');o.value=value;o.textContent=providerLabel(value);select.append(o);
+    const o=document.createElement('option');o.value=value;o.textContent=providerOption(value);select.append(o);
   }
 }
 function renderMode(){
+  updateAccess();
   const radio=document.querySelector(`input[name="aiMode"][value="${state.aiMode}"]`);
   if(radio)radio.checked=true;
   $('primaryProfileField').hidden=state.aiMode!=='single';
@@ -176,7 +216,7 @@ function addProfile(provider){
   if(state.profiles.length>=P.MAX_PROFILES){message(t('maxProfiles'),true);return;}
   const p=P.newProfile(provider);
   state.profiles.push(p);state.editingId=p.id;
-  if(provider==='gemini' && state.aiMode==='offline'){state.aiMode='single';state.activeProfileId=p.id;}
+  if((state.profiles.length===1||provider==='gemini')&&state.aiMode==='offline'){state.aiMode='single';state.activeProfileId=p.id;}
   if(!state.activeProfileId)state.activeProfileId=p.id;
   render();markDirty();
   $('profileEditor').scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -332,7 +372,12 @@ $('reloadSettings').addEventListener('click',async()=>{
 $('uiLanguage').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);localizeProviders();renderLists();setKeyVisibility($('apiKey').type==='text');document.dispatchEvent(new Event('spark-language-changed'));markDirty('language');});
 $('uiTheme').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);SparkVisualStyle.markThemePreview?.();markDirty('theme');});
 $('autoNext').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.autoNext=$('autoNext').checked;markDirty('automation');});
-$('activeProfile').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.activeProfileId=$('activeProfile').value;renderLists();markDirty();});
+$('activeProfile').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.activeProfileId=$('activeProfile').value;updateAccess();renderLists();markDirty();});
+$('useSingle').addEventListener('click',()=>{
+  if(disposed||initialization!=='ready'||!editing())return;
+  state.aiMode='single';state.activeProfileId=editing().id;
+  renderMode();renderLists();markDirty();
+});
 $('addProfile').addEventListener('click',()=>addProfile($('newProvider').value));
 $('removeProfile').addEventListener('click',()=>{
   if(disposed||initialization!=='ready')return;
@@ -368,8 +413,16 @@ for(const name of attrs){
         message(t('serverChanged'));
       }
     }
-    p[field]=value;invalidateChangedConnection();
+    p[field]=value;
+    // Activate the first free starter when the user supplies their own key.
+    if(name==='apiKey'&&value.trim()&&p.id==='starter-free'&&p.provider==='openrouter'&&
+       !expectedModern&&state.aiMode==='offline'&&!dirtyGroups.has('providers')&&
+       p.endpoint===P.PRESETS.openrouter.endpoint&&P.modelChoices('openrouter').includes(p.model)){
+      state.aiMode='single';state.activeProfileId=p.id;renderMode();renderLists();
+    }
+    invalidateChangedConnection();
     if(name==='model')highlightModel();
+    if(name==='endpoint')updateAccess();
     if(name==='profileName'||name==='model')renderLists();
     markDirty();
   });

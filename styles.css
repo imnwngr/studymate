@@ -340,3 +340,11 @@ body.popup{width:388px;min-width:388px;max-width:none;max-height:610px;min-heigh
 #providers .add-provider-controls select{min-width:0}
 #providers .editor-head{flex-wrap:wrap}
 @media(max-width:480px){#providers .connection-test .button{width:100%}#providers .model-choice{min-height:44px}}
+
+#providers .key-guide{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;margin-top:18px;background:var(--surface-muted)}
+#providers .key-guide strong{font-size:13px;flex:1 1 130px}
+#providers .key-guide p{width:100%;margin:0;line-height:1.5}
+#providers #keyPortal{background:var(--accent-soft);color:var(--accent);white-space:normal;text-decoration:underline;text-underline-offset:3px}
+#providers #keyPortal[hidden],#providers #keySteps:empty{display:none}
+#providers #useSingle{white-space:normal}
+#providers #newProvider,#providers #provider{min-width:0;max-width:100%;text-overflow:ellipsis}

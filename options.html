@@ -92,10 +92,17 @@
 <div class="model-choices" id="modelChoices"></div>
 <p class="field-help" id="modelTips"></p>
 <label class="field-label" data-i18n="endpoint" for="endpoint"></label><input autocomplete="off" class="settings-input code-input" data-i18n-placeholder="endpointExample" id="endpoint" placeholder="" spellcheck="false" type="url"/><p class="field-help" data-i18n="endpointHelp"><code>/chat/completions</code>.</p>
-<label class="field-label" data-i18n="apiKey" for="apiKey"></label><div class="secret-field"><input autocomplete="off" class="settings-input code-input" data-i18n-placeholder="enterKey" id="apiKey" placeholder="" spellcheck="false" type="password"/><button aria-label="Hiện API key" class="button button-reveal" data-i18n="show" id="toggleKey" type="button"></button></div>
+<div class="key-guide">
+  <strong id="accessTier"></strong>
+  <a id="keyPortal" class="button" target="_blank" rel="noopener noreferrer" hidden></a>
+  <p class="field-help" id="accessNote"></p>
+  <p class="field-help" id="keySteps"></p>
+</div>
+<label class="field-label" data-i18n="apiKey" for="apiKey"></label><div class="secret-field"><input autocomplete="off" class="settings-input code-input" data-i18n-placeholder="enterKey" id="apiKey" aria-describedby="keySteps" placeholder="" spellcheck="false" type="password"/><button aria-label="Hiện API key" class="button button-reveal" data-i18n="show" id="toggleKey" type="button"></button></div>
 <div class="connection-test">
   <button class="button" id="testConnection" type="button" data-i18n="testProvider" aria-describedby="testCost">Test Connection</button>
-  <p id="testCost" class="field-help" data-i18n="testCost"></p>
+  <p id="testCost" class="field-help"></p>
+  <button type="button" class="button" id="useSingle"></button>
   <p id="connectionStatus" role="status" aria-live="polite"></p>
 </div>
 <label class="checkline" for="enabled"><input id="enabled" type="checkbox"/><span><strong data-i18n="compareToggle"></strong><small data-i18n="compareToggleDesc"></small></span><span aria-hidden="true" class="ios-switch"></span></label>

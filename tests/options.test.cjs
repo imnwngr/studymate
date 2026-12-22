@@ -224,3 +224,42 @@ test('a rate limit uses a translated message without showing provider output',as
   assert.match(s.nodes.get('connectionStatus').textContent,/hạn mức/);
   assert.doesNotMatch(s.nodes.get('connectionStatus').textContent,/dummy-sensitive/);
 });
+
+test('first run offers free routing, opens the official portal and saves only after user input',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  assert.equal(s.nodes.get('model').value,'openrouter/free');
+  assert.equal(s.nodes.get('keyPortal').href,'https://openrouter.ai/settings/keys');
+  assert.equal(s.nodes.get('apiKey').value,'');
+  assert.equal(s.writes.length,0);
+  await s.change('apiKey','dummy-key');
+  await s.click('save');
+  assert.equal(s.stored.aiMode,'single');
+  assert.equal(s.stored.aiProfiles[0].model,'openrouter/free');
+  assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-key');
+  const reopened=setup({initial:s.stored});await reopened.ready();
+  assert.equal(reopened.nodes.get('model').value,'openrouter/free');
+});
+test('links only point to official providers and custom endpoints do not inherit pricing',async()=>{
+  const s=setup();await s.ready();
+  for(const provider of ['groq','nvidia','mistral','gemini','deepseek','cerebras','openrouter','openai']){
+    await s.change('provider',provider,'change');
+    assert.equal(s.nodes.get('keyPortal').hidden,false);
+    assert.match(s.nodes.get('keyPortal').href,/^https:\/\//);
+  }
+  await s.change('endpoint','https://synthetic.invalid/v1/chat/completions');
+  assert.equal(s.nodes.get('keyPortal').hidden,true);
+  assert.equal(s.nodes.get('accessTier').textContent,'Check pricing');
+  await s.change('provider','ollama','change');
+  assert.equal(s.nodes.get('keyPortal').hidden,true);
+});
+test('an existing paid OpenRouter model keeps its ID without a free badge',async()=>{
+  const s=setup();await s.ready();
+  await s.change('provider','openrouter','change');
+  await s.change('model','openai/gpt-5.4-mini');
+  assert.equal(s.nodes.get('accessTier').textContent,'Check pricing');
+  await s.change('apiKey','dummy');
+  await s.click('save');
+  const reopened=setup({initial:s.stored});await reopened.ready();
+  assert.equal(reopened.nodes.get('model').value,'openai/gpt-5.4-mini');
+  assert.equal(reopened.nodes.get('accessTier').textContent,'Check pricing');
+});
