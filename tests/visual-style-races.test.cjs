@@ -1,0 +1,58 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync('visual-style.js','utf8');
+function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
+function harness({stored={},read,write}={}){
+  const data={uiVisualStyle:'liquid-glass',uiTheme:'dark',aiProfiles:[{id:'dummy-profile'}],...stored},events={},listeners=[],cache=new Map(),status={textContent:''},root={dataset:{}};
+  let reads=0;
+  const radios=['liquid-glass','editorial-studio','signal-instrument','paper-atelier'].map(value=>({value,checked:false,addEventListener:(name,f)=>events[value]=f}));
+  const ctx=vm.createContext({document:{documentElement:root,querySelectorAll:()=>radios,getElementById:()=>status,addEventListener:(name,f)=>events[name]=f},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},chrome:{storage:{local:{get:async keys=>{const n=reads++;if(read)return read(keys,n,data);return Object.fromEntries(keys.map(k=>[k,data[k]]));},set:async patch=>{if(write)await write(patch);Object.assign(data,patch);}},onChanged:{addListener:f=>listeners.push(f)}}},SparkI18n:{t:k=>k}});
+  vm.runInContext(source,ctx);
+  return {api:ctx.SparkVisualStyle,data,events,cache,status,root,radios,emit:(value)=>listeners[0]({uiVisualStyle:{newValue:value}},'local')};
+}
+test('late initialization cannot replace a user style selection or its cache',async()=>{
+  const initial=deferred();const s=harness({read:(keys,n,data)=>n===0?initial.promise:{uiVisualStyle:data.uiVisualStyle}});
+  const saving=s.api.save('paper-atelier');
+  initial.resolve({uiVisualStyle:'editorial-studio',uiTheme:'dark'});
+  await s.api.ready;await saving;
+  assert.equal(s.root.dataset.visualStyle,'paper-atelier');assert.equal(s.cache.get('spark.visual-style'),'paper-atelier');
+});
+test('style controls respond while initialization is still pending',async()=>{
+  const initial=deferred();const s=harness({read:(keys,n,data)=>n===0?initial.promise:{uiVisualStyle:data.uiVisualStyle}});
+  const loaded=s.events.DOMContentLoaded();
+  assert.equal(typeof s.events['paper-atelier'],'function');
+  s.radios[3].checked=true;s.events['paper-atelier']();
+  initial.resolve({uiVisualStyle:'editorial-studio'});await loaded;await s.api.ready;
+  assert.equal(s.root.dataset.visualStyle,'paper-atelier');
+});
+test('reset is protected from storage events while its write is pending',async()=>{
+  const gate=deferred(),started=deferred();const s=harness({stored:{uiVisualStyle:'paper-atelier'},write:()=>{started.resolve();return gate.promise;}});await s.api.ready;
+  const saving=s.api.reset();await started.promise;
+  await s.emit('paper-atelier');assert.equal(s.root.dataset.visualStyle,'liquid-glass');
+  gate.resolve();await saving;assert.equal(s.data.uiVisualStyle,'liquid-glass');
+});
+test('superseded writes cannot announce success before the final selection is stored',async()=>{
+  const last=deferred(),started=deferred();const s=harness({write:p=>{if(p.uiVisualStyle==='paper-atelier'){started.resolve();return last.promise;}}});await s.api.ready;
+  const first=s.api.save('editorial-studio'),second=s.api.save('paper-atelier');
+  await first;await started.promise;assert.notEqual(s.status.textContent,'styleSaved');
+  last.resolve();await second;assert.equal(s.status.textContent,'styleSaved');
+});
+test('failed final write restores the last persisted style in UI and cache',async()=>{
+  const s=harness({write:p=>{if(p.uiVisualStyle==='paper-atelier')throw Error('synthetic failure');}});await s.api.ready;
+  await s.api.save('editorial-studio');await s.api.save('paper-atelier');
+  assert.equal(s.data.uiVisualStyle,'editorial-studio');assert.equal(s.root.dataset.visualStyle,'editorial-studio');assert.equal(s.cache.get('spark.visual-style'),'editorial-studio');assert.equal(s.status.textContent,'styleSaveFailed');
+});
+test('a delayed storage event reads the current persisted style rather than reverting to its stale value',async()=>{
+  const s=harness();await s.api.ready;await s.api.save('paper-atelier');
+  await s.emit('editorial-studio');assert.equal(s.root.dataset.visualStyle,'paper-atelier');
+  s.data.uiVisualStyle='signal-instrument';await s.emit('signal-instrument');assert.equal(s.root.dataset.visualStyle,'signal-instrument');
+});
+test('a storage refresh finishing after a new selection cannot overwrite it',async()=>{
+  const stale=deferred();const s=harness({read:(keys,n,data)=>n===1?stale.promise:{uiVisualStyle:data.uiVisualStyle}});await s.api.ready;
+  const refresh=s.emit('editorial-studio');const saving=s.api.save('paper-atelier');
+  stale.resolve({uiVisualStyle:'editorial-studio'});await refresh;await saving;assert.equal(s.root.dataset.visualStyle,'paper-atelier');
+});
+test('read failures do not poison later saves or overwrite unrelated settings',async()=>{
+  const s=harness({read:(keys,n,data)=>{if(n===0)throw Error('synthetic read failure');return {uiVisualStyle:data.uiVisualStyle};}});await s.api.ready;await s.api.save('paper-atelier');
+  assert.equal(s.root.dataset.visualStyle,'paper-atelier');assert.equal(s.data.aiProfiles[0].id,'dummy-profile');assert.equal(s.status.textContent,'styleSaved');
+});

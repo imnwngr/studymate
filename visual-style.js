@@ -6,6 +6,7 @@
   const root=document.documentElement;
   const cacheKey='spark.visual-style';
   let selected=STYLES[0], writes=Promise.resolve(),pendingWrites=0;
+  let selectionRevision=0,refreshRevision=0;
   const modeKey='spark.appearance-mode';
   const MODES=Object.freeze(['light','dark','system']);
   const mode=value=>MODES.includes(value)?value:'system';
@@ -17,29 +18,55 @@
     return selected;
   }
   function announce(key){const node=document.getElementById('styleSaveStatus');if(node)node.textContent=globalThis.SparkI18n?.t(key)||key;}
-  function persist(patch,trackSelection=false){
-    // Serialize writes and recover the queue after a failed storage operation.
-    if(trackSelection)pendingWrites++;
-    writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set(patch));
-    if(trackSelection)writes=writes.finally(()=>{pendingWrites--;});
-    return writes.then(()=>announce('styleSaved'),()=>announce('styleSaveFailed'));
+  async function refreshStyle(revision=selectionRevision){
+    const refresh=++refreshRevision;
+    try{
+      const stored=await chrome.storage.local.get(['uiVisualStyle']);
+      if(revision===selectionRevision&&refresh===refreshRevision&&!pendingWrites)apply(stored.uiVisualStyle);
+    }catch{} // Keep the preview if authoritative storage is temporarily unavailable.
+  }
+  function persist(patch){
+    const revision=++selectionRevision;
+    pendingWrites++;
+    // Every appearance selection, including reset, shares this ordered queue.
+    writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set(patch)).finally(()=>{pendingWrites--;});
+    async function finish(key){
+      if(revision!==selectionRevision)return;
+      // Reconcile failed writes and events received while the queue was busy.
+      await refreshStyle(revision);
+      if(revision===selectionRevision)announce(key);
+    }
+    return writes.then(()=>finish('styleSaved'),()=>finish('styleSaveFailed'));
   }
   function save(value){
     // Keep rapid selections visible while their queued writes finish.
-    return persist({uiVisualStyle:apply(value)},true);
+    return persist({uiVisualStyle:apply(value)});
   }
   async function reset(){
     apply(STYLES[0]);
     return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65});
   }
   try{apply(localStorage.getItem(cacheKey));root.dataset.theme=mode(localStorage.getItem(modeKey));}catch{apply(STYLES[0]);}
+  const initialTheme=root.dataset.theme;
   const ready=(async()=>{
-    try{const stored=await chrome.storage.local.get(['uiVisualStyle','uiTheme']);apply(stored.uiVisualStyle);root.dataset.theme=mode(stored.uiTheme);cacheMode(stored.uiTheme);}catch{}
+    const revision=selectionRevision,refresh=++refreshRevision;
+    try{
+      const stored=await chrome.storage.local.get(['uiVisualStyle','uiTheme']);
+      if(revision===selectionRevision&&refresh===refreshRevision)apply(stored.uiVisualStyle);
+      if(revision===selectionRevision&&root.dataset.theme===initialTheme){root.dataset.theme=mode(stored.uiTheme);cacheMode(stored.uiTheme);}
+    }catch{}
   })();
-  document.addEventListener('DOMContentLoaded',async()=>{
-    await ready;apply(selected);
+  document.addEventListener('DOMContentLoaded',()=>{
+    apply(selected);
+    // Bind immediately: a slow storage read must not swallow a user's choice.
     for(const radio of document.querySelectorAll('input[name="uiVisualStyle"]'))radio.addEventListener('change',()=>{if(radio.checked)save(radio.value);});
+    return ready;
   });
-  chrome.storage.onChanged?.addListener((changes,area)=>{if(area!=='local')return;if(changes.uiVisualStyle&&!pendingWrites)apply(changes.uiVisualStyle.newValue);if(changes.uiTheme)cacheMode(changes.uiTheme.newValue);});
+  chrome.storage.onChanged?.addListener((changes,area)=>{
+    if(area!=='local')return;
+    if(changes.uiTheme)cacheMode(changes.uiTheme.newValue);
+    // Read current storage, since an event may arrive after a newer write.
+    if(changes.uiVisualStyle&&!pendingWrites)return refreshStyle();
+  });
   globalThis.SparkVisualStyle={STYLES,normalize,apply,save,reset,ready};
 })();
