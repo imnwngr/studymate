@@ -128,3 +128,41 @@ test('language redraw updates labels without changing or saving the chosen color
   assert.equal(c.selectedColorName.textContent,'colorCustom:en');
   assert.deepEqual(changes,[]);
 });
+
+
+test('wheel rounds accessible hue within its declared range without moving the visual position',()=>{
+  const {controls:c,studio,A,changes}=setup();
+  for(const [color,expected] of [
+    ['#ff0001',0],['#ff0000',0],['#ff0002',0],['#ff0003',359],
+    ['#ff0100',0],['#ff0300',1],[A.hslToHex(359,1,.5),359]
+  ]){
+    studio.set(color,42);
+    assert.equal(c.colorWheel.getAttribute('aria-valuenow'),String(expected),color);
+    assert.equal(c.colorWheel.getAttribute('aria-valuetext'),`${expected}°`,color);
+    assert.equal(c.wheelKnob.style.transform,`rotate(${A.hueFromHex(color)}deg) translateY(-73px)`,color);
+    assert.deepEqual(state(studio),{color,strength:42});
+  }
+  assert.deepEqual(changes,[]);
+});
+
+test('wheel keyboard wraps around zero while preserving step sizes and endpoints',()=>{
+  const {controls:c,studio,A,changes}=setup();
+  for(const [start,pressed,shift,angle] of [
+    ['#ff0000','ArrowLeft',false,359],
+    ['#ff0000','ArrowDown',true,350],
+    ['#ff0000','ArrowUp',true,10],
+    ['#ff0001','ArrowRight',false,(A.hueFromHex('#ff0001')+1)%360],
+    ['#ff0001','ArrowRight',true,(A.hueFromHex('#ff0001')+10)%360],
+    ['#ff0001','Home',false,0],
+    ['#ff0001','End',false,359]
+  ]){
+    studio.set(start,42);
+    assert.equal(key(c.colorWheel,pressed,shift),true);
+    const expected=A.hslToHex(angle,.48,.72),roundedHue=Math.round(A.hueFromHex(expected))%360;
+    assert.deepEqual(state(studio),{color:expected,strength:42});
+    assert.deepEqual(changes.at(-1),{color:expected,strength:42});
+    assert.equal(c.colorWheel.getAttribute('aria-valuenow'),String(roundedHue));
+    assert.equal(c.colorWheel.getAttribute('aria-valuetext'),`${roundedHue}°`);
+  }
+  assert.equal(changes.length,7);
+});
