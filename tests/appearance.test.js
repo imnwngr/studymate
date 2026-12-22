@@ -52,7 +52,7 @@ test('both interfaces load shared appearance runtime',()=>{
   assert.match(read('options.html'),/src="color-studio.js"/);
   assert.match(read('popup.html'),/src="appearance.js"/);
   assert.match(read('options.js'),/uiBackdropStrength:state.uiBackdropStrength/);
-  assert.match(read('popup.js'),/SparkAppearance.load\(\)/);
+  assert.match(read('popup.js'),/SparkAppearance.apply\(/);
 });
 test('palette is keyboard-usable and has a non-palette custom option',()=>{
   const options=read('options.html');const studio=read('color-studio.js');
@@ -120,4 +120,37 @@ test('load uses the appearance defaults when settings are absent',async()=>{
   const state=await A.load();
   assert.equal(state.uiBackdropColor,A.DEFAULT_COLOR);
   assert.equal(state.uiBackdropStrength,A.DEFAULT_STRENGTH);
+});
+
+test('public rgb preserves validation, normalization and fallback for external callers',()=>{
+  const {A}=moduleContext();
+  for(const [input,expected] of [
+    ['#123abc',[18,58,188]],['#ABCDEF',[171,205,239]],['  #aAbBcC  ',[170,187,204]],
+    ['#000000',[0,0,0]],['#ffffff',[255,255,255]],
+    ['invalid',[144,173,206]],['#fff',[144,173,206]],['',[144,173,206]],
+    [null,[144,173,206]],[undefined,[144,173,206]],[42,[144,173,206]],
+    [{toString(){throw Error('must not coerce objects');}},[144,173,206]]
+  ])assert.deepEqual([...A.rgb(input)],expected);
+});
+
+test('rendered wallpaper output stays consistent for every preset and normalized custom input',()=>{
+  const {A,vars,doc}=moduleContext();
+  const colors=[
+    ['#90adce','glacier'],['#a5b3b2','aurora'],['#bea6cf','orchid'],
+    ['#dfacb0','rose'],['#e9be9e','peach'],['#d5ce9c','citron'],
+    ['#a4c9c3','seafoam'],['#8197b7','midnight'],['#b5b5ba','neutral'],
+    ['#123abc','custom'],['#000000','custom'],['#ffffff','custom']
+  ];
+  const inputs=colors.flatMap(([color,preset])=>[color,color.toUpperCase(),`  ${color}  `].map(input=>[input,color,preset]));
+  inputs.push(...['invalid','#fff','',null,undefined].map(input=>[input,'#90adce','glacier']));
+  for(const [input,color,preset] of inputs){
+    const state=A.apply(input,42);
+    const expectedRgb=[1,3,5].map(start=>parseInt(color.slice(start,start+2),16));
+    assert.equal(state.uiBackdropColor,color);
+    assert.equal(state.uiBackdropStrength,42);
+    assert.deepEqual([...vars],[
+      ['--wall-rgb',expectedRgb.join(', ')],['--wall-strength','0.42'],['--wall-color',color]
+    ]);
+    assert.equal(doc.documentElement.dataset.wallpaper,preset);
+  }
 });

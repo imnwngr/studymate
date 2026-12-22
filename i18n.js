@@ -42,11 +42,22 @@
     'zh-TW':{navAtmosphere:'色彩工作室',colorKicker:'專屬於你',colorTitle:'你的專屬氛圍',colorDescription:'選擇強調色，再調整背景強度。',colorPresets:'主題顏色',colorCustom:'自訂顏色',colorWheel:'色相環',colorHex:'HEX 色碼',colorNative:'系統選色器',colorIntensity:'背景強度',colorPreview:'即時預覽',colorPreviewTitle:'隨時準備開始。',colorPreviewDescription:'讓下一道題擁有更舒適的空間。',colorPreviewAction:'解答練習',colorReset:'恢復預設',colorSaveNote:'可即時預覽，儲存後套用至彈出視窗。',colorCurrent:'目前背景色',colorFineTune:'精細調整',colorWheelHelp:'點選色環或使用方向鍵更改色相。'}
   };
   const styleCopy={"en":{"visualStyle":"Visual style","styleHelp":"Preview instantly. Your style is saved automatically.","styleGlass":"Ventrix","styleGlassDescription":"Centered type, a violet horizon.","styleEditorial":"Chainsaw Editorial","styleEditorialDescription":"Serif headlines. Black and red framing.","styleSignal":"Cognify","styleSignalDescription":"Precise controls. Cyan instrumentation.","stylePaper":"InsightOS","stylePaperDescription":"Dark modules. Focused lime accents.","resetAppearance":"Reset appearance","styleSaved":"Style saved","styleSaveFailed":"Style could not be saved. Try again."},"vi":{"visualStyle":"Phong cách giao diện","styleHelp":"Xem ngay. Phong cách được lưu tự động.","styleGlass":"Ventrix","styleGlassDescription":"Chữ căn giữa, ánh tím ở chân nền.","styleEditorial":"Chainsaw Editorial","styleEditorialDescription":"Tiêu đề có chân. Khung đen và đỏ.","styleSignal":"Cognify","styleSignalDescription":"Điều khiển chính xác. Điểm nhấn xanh cyan.","stylePaper":"InsightOS","stylePaperDescription":"Mảng tối. Điểm nhấn xanh chanh.","resetAppearance":"Đặt lại giao diện","styleSaved":"Đã lưu phong cách","styleSaveFailed":"Không lưu được phong cách. Hãy thử lại."},"zh-CN":{"visualStyle":"视觉风格","styleHelp":"即时预览。风格自动保存。","styleGlass":"Ventrix","styleGlassDescription":"居中排版，底部紫色光晕。","styleEditorial":"Chainsaw Editorial","styleEditorialDescription":"衬线标题，黑红结构。","styleSignal":"Cognify","styleSignalDescription":"精密控件，青色仪表风格。","stylePaper":"InsightOS","stylePaperDescription":"深色模块，荧光绿重点。","resetAppearance":"重置外观","styleSaved":"风格已保存","styleSaveFailed":"无法保存风格，请重试。"},"zh-TW":{"visualStyle":"視覺風格","styleHelp":"即時預覽。風格自動儲存。","styleGlass":"Ventrix","styleGlassDescription":"置中排版，底部紫色光暈。","styleEditorial":"Chainsaw Editorial","styleEditorialDescription":"襯線標題，黑紅結構。","styleSignal":"Cognify","styleSignalDescription":"精密控制，青色儀表風格。","stylePaper":"InsightOS","stylePaperDescription":"深色模組，螢光綠重點。","resetAppearance":"重設外觀","styleSaved":"風格已儲存","styleSaveFailed":"無法儲存風格，請重試。"}};
+  // Read once per extension page; synthetic previews may not have a Chrome runtime.
+  let runtimeVersion='';
+  try{runtimeVersion=globalThis.chrome?.runtime?.getManifest?.()?.version||'';}catch{}
+  const versionSuffix=runtimeVersion?` ${runtimeVersion}`:'';
+  const sidebarVersion=runtimeVersion?` · v${runtimeVersion}`:'';
   const settingsCopy={
-    en:{version:'Version 1.0',sidebarSubtitle:'Settings · v1.0',appearanceNote:'Style saves automatically. Save to keep mode, language and color changes.'},
-    vi:{version:'Phiên bản 1.0',sidebarSubtitle:'Cài đặt · v1.0',appearanceNote:'Phong cách lưu tự động. Nhấn Lưu để giữ chế độ, ngôn ngữ và màu.'},
-    'zh-CN':{version:'版本 1.0',sidebarSubtitle:'设置 · v1.0',appearanceNote:'风格自动保存。模式、语言和颜色需点击保存。'},
-    'zh-TW':{version:'版本 1.0',sidebarSubtitle:'設定 · v1.0',appearanceNote:'風格自動儲存。模式、語言和顏色需點選儲存。'}
+    en:{runtimeVersion,version:`Version${versionSuffix}`,sidebarSubtitle:`Settings${sidebarVersion}`,appearanceNote:'Style saves automatically. Save to keep mode, language and color changes.'},
+    vi:{version:`Phiên bản${versionSuffix}`,sidebarSubtitle:`Cài đặt${sidebarVersion}`,appearanceNote:'Phong cách lưu tự động. Nhấn Lưu để giữ chế độ, ngôn ngữ và màu.'},
+    'zh-CN':{version:`版本${versionSuffix}`,sidebarSubtitle:`设置${sidebarVersion}`,appearanceNote:'风格自动保存。模式、语言和颜色需点击保存。'},
+    'zh-TW':{version:`版本${versionSuffix}`,sidebarSubtitle:`設定${sidebarVersion}`,appearanceNote:'風格自動儲存。模式、語言和顏色需點選儲存。'}
+  };
+  const settingsLifecycleCopy={
+    en:{settingsSaveFailed:'Settings could not be saved. Your changes remain unsaved. Try again.',appearanceResetFailed:'Appearance reset failed. Your changes remain unsaved.',appearanceResetSaved:'Appearance reset saved.',settingsCleanupPending:'Older configuration cleanup is pending. Your saved settings are safe; retry Save to finish.',savedEarlierEdits:'The earlier changes were saved. Newer edits are still unsaved.',settingsLoading:'Loading settings…',settingsLoadFailed:'Settings could not be loaded. Your saved configuration is unchanged. Retry to continue.',retrySettings:'Retry loading settings'},
+    vi:{settingsSaveFailed:'Không lưu được cài đặt. Các thay đổi vẫn chưa được lưu. Hãy thử lại.',appearanceResetFailed:'Đặt lại giao diện thất bại. Các thay đổi của bạn chưa được lưu.',appearanceResetSaved:'Đã lưu giao diện đặt lại.',settingsCleanupPending:'Chưa dọn được cấu hình cũ. Cài đặt đã lưu vẫn an toàn; nhấn Lưu để thử lại.',savedEarlierEdits:'Đã lưu thay đổi trước đó. Các chỉnh sửa mới vẫn chưa được lưu.',settingsLoading:'Đang tải cài đặt…',settingsLoadFailed:'Không tải được cài đặt. Cấu hình đã lưu vẫn được giữ nguyên. Hãy thử lại.',retrySettings:'Thử tải lại cài đặt'},
+    'zh-CN':{settingsSaveFailed:'无法保存设置。您的更改尚未保存，请重试。',appearanceResetFailed:'重置外观失败。您的更改尚未保存。',appearanceResetSaved:'外观重置已保存。',settingsCleanupPending:'旧配置清理尚未完成。已保存的设置仍然安全；请再次保存以重试。',savedEarlierEdits:'先前的更改已保存，较新的编辑尚未保存。',settingsLoading:'正在加载设置…',settingsLoadFailed:'无法加载设置。已保存的配置未更改。请重试。',retrySettings:'重新加载设置'},
+    'zh-TW':{settingsSaveFailed:'無法儲存設定。您的變更尚未儲存，請重試。',appearanceResetFailed:'重設外觀失敗。您的變更尚未儲存。',appearanceResetSaved:'外觀重設已儲存。',settingsCleanupPending:'舊組態清理尚未完成。已儲存的設定仍然安全；請再次儲存以重試。',savedEarlierEdits:'先前的變更已儲存，較新的編輯尚未儲存。',settingsLoading:'正在載入設定…',settingsLoadFailed:'無法載入設定。已儲存的組態未變更。請重試。',retrySettings:'重新載入設定'}
   };
   const siteCopy={
     en:{siteRegistered:'Supported website — {site}',siteUnregistered:'Website not in the supported list. Scan and Solve may still work.',siteAccessUnavailable:'Page access is unavailable. Check site permissions.',siteSomeFramesUnavailable:'Some frames are inaccessible. Check site permissions.',siteScanFailed:'Scan failed in an accessible frame. See extension diagnostics.',genericSubmitUnsupported:'Submission is not available for this adapter.',genericNavigationUnsupported:'Automatic navigation is not available for this adapter.'},
@@ -62,7 +73,7 @@
   };
   const baseCopy={en,vi,'zh-CN':zhCN,'zh-TW':zhTW};
   const supported=new Set(Object.keys(baseCopy));
-  const copyGroups=[appearanceCopy,styleCopy,settingsCopy,siteCopy,inspectorCopy];
+  const copyGroups=[appearanceCopy,styleCopy,settingsCopy,settingsLifecycleCopy,siteCopy,inspectorCopy];
   const supplementalCopy={};
   for(const locale of supported){
     supplementalCopy[locale]=Object.assign({},...copyGroups.map(group=>group[locale]));
@@ -71,11 +82,11 @@
 
   function t(key,params={}){
     // Supplemental English copy takes precedence over the original locale catalog.
-    let text=supplementalCopy[language][key]??supplementalCopy.en[key]??baseCopy[language][key]??en[key]??key;
-    for(const [name,value] of Object.entries(params)){
-      text=text.replaceAll(`{${name}}`,String(value));
-    }
-    return text;
+    const text=supplementalCopy[language][key]??supplementalCopy.en[key]??baseCopy[language][key]??en[key]??key;
+    const values=new Map(Object.entries(params));
+    // Replace only original placeholders, never substitution syntax or tokens in inserted values.
+    return text.replace(/\{([^{}]*)\}/g,(placeholder,name)=>
+      values.has(name)?String(values.get(name)):placeholder);
   }
   function apply(root=document){
     for(const node of root.querySelectorAll('[data-i18n]')){

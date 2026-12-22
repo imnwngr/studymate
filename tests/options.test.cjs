@@ -1,0 +1,141 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+function deferred(){let resolve,reject;const promise=new Promise((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
+function setup({request=async()=>true,persist=async()=>{},reset=async()=>({ok:true,kind:'reset'}),read,access=async()=>{},cleanup=async()=>{},initial}={}){
+  const nodes=new Map(),cache=new Map(),writes=[],removals=[],reads=[],permissionCalls=[],storageListeners=[];
+  function node(id=''){
+    if(id&&nodes.has(id))return nodes.get(id);
+    const classes=new Set(),e={value:'',checked:false,hidden:false,disabled:false,textContent:'',type:'password',dataset:{},children:[],listeners:{},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),toggle:(k,v)=>v?classes.add(k):classes.delete(k),contains:k=>classes.has(k)},addEventListener:(name,f)=>e.listeners[name]=f,setAttribute:(k,v)=>e[k]=v,append:(...children)=>e.children.push(...children),replaceChildren:()=>e.children=[],scrollIntoView:()=>{},focus:()=>{e.focused=true;}};
+    if(id)nodes.set(id,e);return e;
+  }
+  const radios=['offline','single','compare'].map(value=>Object.assign(node(),{value,checked:value==='offline'}));
+  const profile={id:'synthetic',name:'Synthetic',provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',apiKey:'dummy-key',responseFormat:'json_schema',enabled:true};
+  const stored={aiProfiles:[profile],aiMode:'single',activeProfileId:profile.id,uiLanguage:'en',uiTheme:'dark',uiBackdropColor:'#90adce',uiBackdropStrength:65,autoNext:false};if(initial){for(const key of Object.keys(stored))delete stored[key];Object.assign(stored,structuredClone(initial));}
+  const root={dataset:{},style:{setProperty(){}}};
+  const context=vm.createContext({URL,crypto:require('node:crypto').webcrypto,Event:class{},confirm:()=>true,document:{documentElement:root,getElementById:node,createElement:()=>node(),dispatchEvent(){},querySelectorAll:q=>q.includes('aiMode')?radios:[],querySelector:q=>q.includes(':checked')?radios.find(r=>r.checked):radios.find(r=>q.includes(`value="${r.value}"`))},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},window:{matchMedia:()=>({matches:true})},chrome:{storage:{local:{get:async keys=>{reads.push(keys);if(read)return read(keys,stored);return Object.fromEntries(keys.map(k=>[k,stored[k]]));},set:async patch=>{writes.push(structuredClone(patch));await persist(patch);Object.assign(stored,structuredClone(patch));},remove:async keys=>{removals.push(keys);await cleanup(keys);keys.forEach(k=>delete stored[k]);},setAccessLevel:access},onChanged:{addListener:f=>storageListeners.push(f)}},permissions:{request:opts=>{permissionCalls.push(opts);return request(opts);}},runtime:{getManifest:()=>({version:'1.0'}),sendMessage:async()=>({ok:true})}},SparkVisualStyle:{reset,markThemePreview:()=>{},clearResetFailure:()=>{}},SparkColorStudio:{mount:notify=>({set:(color,strength,emit)=>{if(emit)notify({color,strength});}})}});
+  for(const file of ['providers.js','i18n.js','appearance.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context);
+  // Expose only the existing startup promise; execute all real event handlers unchanged.
+  vm.runInContext(fs.readFileSync('options.js','utf8').replace('initialize().catch','globalThis.ready=initialize().catch'),context);
+  async function ready(){await context.ready;const mode=vm.runInContext('state.aiMode',context);for(const radio of radios)radio.checked=radio.value===mode;}
+  return {ready,nodes,stored,writes,removals,reads,permissionCalls,context,emit:(changes,area='local')=>Promise.all(storageListeners.map(f=>f(changes,area))),mode:value=>{for(const r of radios)r.checked=r.value===value;return radios.find(r=>r.checked).listeners.change();},color:(color,strength)=>vm.runInContext(`colorStudio.set(${JSON.stringify(color)},${strength},true)`,context),change:async(id,value,event='input')=>{node(id).value=value;return node(id).listeners[event]();},click:id=>node(id).listeners.click()};
+}
+test('settings save retains the exact storage schema and requests only selected endpoint origins',async()=>{
+  const s=setup();await s.ready();await s.click('save');
+  assert.equal(s.writes.length,1);assert.deepEqual(Object.keys(s.writes[0]).sort(),['activeProfileId','aiMode','aiProfiles','autoNext','uiBackdropColor','uiBackdropStrength','uiLanguage','uiTheme'].sort());
+  assert.deepEqual(Array.from(s.permissionCalls[0].origins),['https://api.openai.com/*']);assert.equal(s.stored.aiProfiles[0].id,'synthetic');assert.equal(s.stored.autoNext,false);assert.equal(s.nodes.get('save').disabled,false);
+});
+test('permission rejection leaves settings unchanged and recovers the Save button',async()=>{
+  const s=setup({request:async()=>false});await s.ready();await s.click('save');assert.equal(s.writes.length,0);assert.equal(s.nodes.get('save').disabled,false);assert.match(s.nodes.get('message').textContent,/permission/i);
+});
+test('provider and endpoint changes continue clearing keys and preserving profile ID',async()=>{
+  const s=setup();await s.ready();await s.change('endpoint','https://synthetic.invalid/v1/chat/completions');assert.equal(s.nodes.get('apiKey').value,'');
+  await s.change('provider','groq','change');assert.equal(s.nodes.get('apiKey').value,'');assert.equal(vm.runInContext('state.profiles[0].id',s.context),'synthetic');
+});
+test('key visibility updates translated button text and accessibility label together',async()=>{
+  const s=setup();await s.ready();await s.click('toggleKey');assert.equal(s.nodes.get('apiKey').type,'text');assert.equal(s.nodes.get('toggleKey').textContent,'Hide');assert.equal(s.nodes.get('toggleKey')['aria-label'],'Hide API key');await s.click('toggleKey');assert.equal(s.nodes.get('apiKey').type,'password');
+});
+test('appearance reset and settings save cannot run conflicting writes concurrently',async()=>{
+  const reset=deferred();const s=setup({reset:()=>reset.promise});await s.ready();const resetting=s.click('resetAppearance');
+  assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('resetAppearance').disabled,true);reset.resolve();await resetting;assert.equal(s.nodes.get('save').disabled,false);
+  const permission=deferred();const other=setup({request:()=>permission.promise});await other.ready();const saving=other.click('save');assert.equal(other.nodes.get('resetAppearance').disabled,true);permission.resolve(true);await saving;assert.equal(other.nodes.get('resetAppearance').disabled,false);
+});
+
+for(const pending of ['access','storage'])test(`initialization blocks Save, Reset and form edits while ${pending} is pending`,async()=>{
+  const gate=deferred();const initial={aiProfiles:[{id:'a',name:'A',provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',model:'dummy-model',apiKey:'dummy-a',enabled:true},{id:'b',name:'B',provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',model:'dummy-model',apiKey:'dummy-b',enabled:true}],aiMode:'compare',activeProfileId:'b',uiLanguage:'vi',uiTheme:'dark',uiBackdropColor:'#aabbcc',uiBackdropStrength:35,autoNext:false};
+  let resets=0;const s=setup({initial,...(pending==='access'?{access:()=>gate.promise}:{read:async(keys,stored)=>{await gate.promise;return Object.fromEntries(keys.map(k=>[k,stored[k]]));}}),reset:async()=>{resets++;return {ok:true};}});
+  await s.click('save');await s.click('resetAppearance');await s.click('addProfile');await s.change('uiTheme','light','change');
+  assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('resetAppearance').disabled,true);assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);assert.equal(resets,0);assert.deepEqual(s.stored,initial);
+  gate.resolve();await s.ready();assert.equal(s.nodes.get('save').disabled,false);assert.equal(s.nodes.get('resetAppearance').disabled,false);assert.equal(vm.runInContext('state.profiles.length',s.context),2);assert.equal(s.nodes.get('uiTheme').value,'dark');assert.equal(s.nodes.get('apiKey').value,'dummy-b');assert.equal(s.writes.length,0);
+});
+test('empty initialized settings are distinct from failed reads',async()=>{
+  const s=setup({initial:{aiProfiles:[],aiMode:'offline'}});await s.ready();await s.click('save');assert.equal(s.writes.length,1);assert.equal(s.stored.aiProfiles.length,0);assert.equal(s.nodes.get('save').disabled,false);
+});
+for(const stage of ['access','storage'])test(`failed ${stage} initialization preserves data and Retry recovers without duplicate controls`,async()=>{
+  let failures=2;const fail=async()=>{if(failures-->0)throw Error('sensitive dummy configuration must not appear');};
+  const s=setup(stage==='access'?{access:fail}:{read:async(keys,stored)=>{await fail();return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});const before=structuredClone(s.stored);
+  await s.ready();assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('retrySettings').hidden,false);assert.equal(s.nodes.get('save').hidden,true);assert.equal(s.nodes.get('retrySettings').focused,true);assert.doesNotMatch(s.nodes.get('message').textContent,/sensitive dummy/);
+  const count=s.nodes.get('provider').children.length;await s.click('save');await s.click('resetAppearance');assert.deepEqual(s.stored,before);assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);
+  await s.click('retrySettings');assert.equal(s.nodes.get('save').disabled,true);await s.click('retrySettings');assert.equal(s.nodes.get('save').disabled,false);assert.equal(s.nodes.get('retrySettings').hidden,true);assert.equal(s.nodes.get('provider').children.length,count);assert.deepEqual(s.stored,before);
+});
+test('repeated Retry clicks do not overlap initialization or install extra listeners',async()=>{
+  const gate=deferred(),reading=deferred();let reads=0;const s=setup({read:async(keys,stored)=>{if(++reads===1)throw Error('read failed');reading.resolve();await gate.promise;return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});await s.ready();const retry=s.click('retrySettings');await reading.promise;await s.click('retrySettings');assert.equal(reads,2);assert.equal(s.nodes.get('save').disabled,true);gate.resolve();await retry;assert.equal(s.nodes.get('save').disabled,false);assert.equal(s.nodes.get('provider').children.length,vm.runInContext('Object.keys(P.PRESETS).length',s.context));
+});
+test('Save and Reset are disabled in initial HTML before scripts run',()=>{
+  const html=fs.readFileSync('options.html','utf8');for(const id of ['save','resetAppearance'])assert.match(html,new RegExp(`<button[^>]*id="${id}"[^>]*disabled|<button[^>]*disabled[^>]*id="${id}"`));assert.match(html,/<div[^>]*id="settingsContent"[^>]*inert/);
+});
+for(const [field,value,event] of [['uiTheme','system','change'],['uiLanguage','vi','change'],['apiKey','new-dummy-key','input']])test(`edits to ${field} while saving remain unsaved and keep the original write snapshot`,async()=>{
+  const gate=deferred(),writing=deferred();const s=setup({persist:()=>{writing.resolve();return gate.promise;}});await s.ready();await s.change('uiTheme','light','change');const saving=s.click('save');await writing.promise;
+  await s.change(field,value,event);gate.resolve();await saving;
+  assert.equal(s.stored.uiTheme,'light');assert.equal(s.stored.uiLanguage,'en');assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-key');assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.nodes.get('saveDot').classList.contains('is-dirty'),true);assert.doesNotMatch(s.nodes.get('message').textContent,/^Saved \d|^Đã lưu \d/);assert.equal(s.nodes.get('save').disabled,false);
+});
+test('provider edits during permission request cannot change the validated Save snapshot',async()=>{
+  const permission=deferred();const s=setup({request:()=>permission.promise});await s.ready();await s.change('profileName','Saved profile');const saving=s.click('save');assert.equal(s.permissionCalls.length,1);
+  await s.change('provider','groq','change');await s.change('model','new-model');await s.change('apiKey','new-dummy-key');s.mode('offline');permission.resolve(true);await saving;
+  assert.equal(s.stored.aiProfiles[0].provider,'openai');assert.equal(s.stored.aiProfiles[0].endpoint,'https://api.openai.com/v1/chat/completions');assert.equal(s.stored.aiProfiles[0].name,'Saved profile');assert.equal(s.stored.aiMode,'single');assert.equal(vm.runInContext('state.profiles[0].provider',s.context),'groq');assert.equal(vm.runInContext('state.dirty',s.context),true);assert.deepEqual(Array.from(s.permissionCalls[0].origins),['https://api.openai.com/*']);
+});
+test('failed writes keep edits dirty and never remove legacy data; a later Save recovers',async()=>{
+  let fail=true;const s=setup({persist:async()=>{if(fail)throw Error('write failed');}});await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.equal(s.removals.length,0);assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.nodes.get('save').disabled,false);fail=false;await s.click('save');assert.equal(vm.runInContext('state.dirty',s.context),false);assert.equal(s.stored.uiTheme,'light');
+});
+test('double Save clicks use one write and no intervening Reset',async()=>{
+  const gate=deferred(),writing=deferred();let resets=0;const s=setup({persist:()=>{writing.resolve();return gate.promise;},reset:async()=>{resets++;return {ok:true};}});await s.ready();const saving=s.click('save');await writing.promise;await s.click('save');await s.click('resetAppearance');assert.equal(s.writes.length,1);assert.equal(resets,0);gate.resolve();await saving;assert.equal(vm.runInContext('state.dirty',s.context),false);
+});
+test('normalization keeps the nullish wallpaper fallback and does not write during loading',async()=>{
+  const s=setup({initial:{aiProfiles:[],aiMode:'offline',uiBackdropStrength:null}});await s.ready();assert.equal(vm.runInContext('state.uiBackdropStrength',s.context),65);assert.equal(s.writes.length,0);
+});
+test('legacy cleanup failure reports partial success rather than failure to persist',async()=>{
+  const s=setup({cleanup:async()=>{throw Error('cleanup failed');}});await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.equal(s.stored.uiTheme,'light');assert.equal(vm.runInContext('state.dirty',s.context),false);assert.match(s.nodes.get('message').textContent,/saved.*cleanup/i);assert.doesNotMatch(s.nodes.get('message').textContent,/cleanup failed/);assert.equal(s.nodes.get('save').disabled,false);
+});
+test('edits during legacy cleanup remain dirty even when cleanup succeeds',async()=>{
+  const gate=deferred(),cleaning=deferred();const s=setup({cleanup:()=>{cleaning.resolve();return gate.promise;}});await s.ready();await s.change('uiTheme','light','change');const saving=s.click('save');await cleaning.promise;await s.change('uiLanguage','vi','change');gate.resolve();await saving;assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.stored.uiLanguage,'en');assert.match(s.nodes.get('message').textContent,/chưa được lưu/);
+});
+test('cleanup warning and newer unsaved edits are both retained',async()=>{
+  const gate=deferred(),cleaning=deferred();const s=setup({cleanup:()=>{cleaning.resolve();return gate.promise;}});await s.ready();const saving=s.click('save');await cleaning.promise;await s.change('uiTheme','light','change');gate.reject(Error('cleanup failed'));await saving;assert.equal(vm.runInContext('state.dirty',s.context),true);assert.match(s.nodes.get('message').textContent,/cleanup/i);assert.match(s.nodes.get('message').textContent,/unsaved/i);
+});
+
+test('failed Reset remains an unsaved appearance preview and preserves unrelated edits',async()=>{
+  const s=setup({reset:async()=>({ok:false,kind:'reset'})});await s.ready();await s.change('profileName','Still editing');await s.click('resetAppearance');assert.equal(s.stored.uiTheme,'dark');assert.equal(vm.runInContext('state.uiTheme',s.context),'system');assert.equal(vm.runInContext('state.profiles[0].name',s.context),'Still editing');assert.equal(vm.runInContext('state.dirty',s.context),true);assert.match(s.nodes.get('message').textContent,/reset.*failed/i);assert.equal(s.nodes.get('save').disabled,false);
+});
+for(const ok of [true,false])test(`Reset ${ok?'success':'failure'} preserves theme and wallpaper edits made while pending`,async()=>{
+  const gate=deferred();const s=setup({reset:()=>gate.promise});await s.ready();const resetting=s.click('resetAppearance');await s.change('uiTheme','light','change');s.color('#abcdef',30);gate.resolve({ok,kind:'reset'});await resetting;assert.equal(vm.runInContext('state.uiTheme',s.context),'light');assert.equal(vm.runInContext('state.uiBackdropColor',s.context),'#abcdef');assert.equal(vm.runInContext('state.dirty',s.context),true);assert.match(s.nodes.get('message').textContent,/unsaved/i);
+});
+test('successful Reset alone does not leave a false unsaved state',async()=>{
+  const s=setup();await s.ready();await s.click('resetAppearance');assert.equal(vm.runInContext('state.dirty',s.context),false);assert.match(s.nodes.get('message').textContent,/reset.*saved/i);
+});
+test('clean Settings follows saved appearance updates but retains newer local edits',async()=>{
+  const s=setup();await s.ready();s.stored.uiTheme='light';s.stored.uiLanguage='vi';s.stored.uiBackdropColor='#aabbcc';await s.emit({uiTheme:{newValue:'light'}});assert.equal(s.nodes.get('uiTheme').value,'light');assert.equal(s.nodes.get('uiLanguage').value,'vi');assert.equal(vm.runInContext('state.uiBackdropColor',s.context),'#aabbcc');await s.change('uiTheme','system','change');s.stored.uiTheme='dark';await s.emit({uiTheme:{newValue:'dark'}});assert.equal(s.nodes.get('uiTheme').value,'system');assert.equal(vm.runInContext('state.dirty',s.context),true);
+});
+test('a late appearance refresh cannot replace a new form edit',async()=>{
+  const gate=deferred(),reading=deferred();let reads=0;const s=setup({read:async(keys,stored)=>{const result=Object.fromEntries(keys.map(k=>[k,stored[k]]));if(++reads>1){reading.resolve();await gate.promise;}return result;}});await s.ready();s.stored.uiTheme='light';const updating=s.emit({uiTheme:{newValue:'light'}});await reading.promise;await s.change('uiTheme','system','change');gate.resolve();await updating;assert.equal(s.nodes.get('uiTheme').value,'system');
+});
+test('out-of-order external appearance reads retain the latest accepted snapshot',async()=>{
+  const gates=[deferred(),deferred()];let reads=0;const s=setup({read:async(keys,stored)=>{const values=Object.fromEntries(keys.map(k=>[k,stored[k]]));if(reads++)await gates[reads-2].promise;return values;}});await s.ready();s.stored.uiTheme='light';const earlier=s.emit({uiTheme:{newValue:'light'}});s.stored.uiTheme='system';const later=s.emit({uiTheme:{newValue:'system'}});gates[1].resolve();await later;gates[0].resolve();await earlier;assert.equal(s.nodes.get('uiTheme').value,'system');assert.equal(s.writes.length,0);
+});
+test('failed external refresh leaves the form intact and does not write defaults',async()=>{
+  let reads=0;const s=setup({read:async(keys,stored)=>{if(reads++)throw Error('refresh failed');return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});await s.ready();await s.emit({uiTheme:{newValue:'light'}});assert.equal(s.nodes.get('uiTheme').value,'dark');assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);
+});
+test('configuration events during initialization force a fresh snapshot before Save is enabled',async()=>{
+  const first=deferred(),reading=deferred();let reads=0;const s=setup({read:async(keys,stored)=>{const snapshot=structuredClone(Object.fromEntries(keys.map(k=>[k,stored[k]])));if(++reads===1){reading.resolve();await first.promise;}return snapshot;}});await reading.promise;
+  s.stored.aiProfiles[0].name='Latest saved profile';s.stored.uiTheme='light';await s.emit({aiProfiles:{},uiTheme:{newValue:'light'}});assert.equal(s.nodes.get('save').disabled,true);first.resolve();await s.ready();assert.equal(reads,2);assert.equal(s.nodes.get('profileName').value,'Latest saved profile');assert.equal(s.nodes.get('uiTheme').value,'light');assert.equal(s.writes.length,0);
+});
+test('a saved appearance event during a clean Save is reconciled when the write finishes',async()=>{
+  const cleanup=deferred(),cleaning=deferred(),refreshed=deferred();let reads=0;const s=setup({cleanup:()=>{cleaning.resolve();return cleanup.promise;},read:async(keys,stored)=>{const result=Object.fromEntries(keys.map(k=>[k,stored[k]]));if(++reads>1)refreshed.resolve();return result;}});await s.ready();const saving=s.click('save');await cleaning.promise;s.stored.uiTheme='light';await s.emit({uiTheme:{newValue:'light'}});cleanup.resolve();await saving;await refreshed.promise;assert.equal(s.nodes.get('uiTheme').value,'light');
+});
+for(const field of ['autoNext','enabled','activeProfile','profileName','endpoint','model','addProfile','removeProfile','wallpaper'])test(`changing ${field} during a write participates in the edit revision`,async()=>{
+  const gate=deferred(),writing=deferred();const s=setup({persist:()=>{writing.resolve();return gate.promise;}});await s.ready();const saving=s.click('save');await writing.promise;
+  if(field==='wallpaper')s.color('#abcdef',40);
+  else if(field==='addProfile'){s.nodes.get('newProvider').value='openai';await s.click(field);}
+  else if(field==='removeProfile')await s.click(field);
+  else if(field==='autoNext'||field==='enabled'){s.nodes.get(field).checked=!s.nodes.get(field).checked;await s.change(field,'','change');}
+  else await s.change(field,field==='endpoint'?'https://api.openai.com/v2/chat/completions':field==='activeProfile'?'synthetic':'Changed value',field==='activeProfile'?'change':'input');
+  gate.resolve();await saving;assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.stored.aiProfiles.length,1);assert.equal(s.stored.aiProfiles[0].name,'Synthetic');
+});
+test('storage write errors do not render underlying configuration details',async()=>{
+  const s=setup({persist:async()=>{throw Error('dummy-sensitive-value');}});await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.doesNotMatch(s.nodes.get('message').textContent,/dummy-sensitive-value/);assert.equal(vm.runInContext('state.dirty',s.context),true);
+});
+test('legacy-only configuration survives failed saving and cleanup, then migrates safely on retry',async()=>{
+  const initial={apiKey:'dummy-legacy-key',model:'dummy-legacy-model',useAI:true,uiTheme:'dark'};let failWrite=true,failCleanup=true;
+  const s=setup({initial,persist:async()=>{if(failWrite)throw Error('write failed');},cleanup:async()=>{if(failCleanup)throw Error('cleanup failed');}});await s.ready();assert.equal(s.nodes.get('apiKey').value,'dummy-legacy-key');assert.equal(s.nodes.get('model').value,'dummy-legacy-model');assert.equal(s.writes.length,0);
+  await s.change('uiTheme','light','change');await s.click('save');assert.deepEqual(s.stored,initial);assert.equal(s.removals.length,0);
+  failWrite=false;await s.click('save');assert.equal(s.stored.aiProfiles[0].id,'legacy-openai');assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-legacy-key');assert.equal(s.stored.aiProfiles[0].model,'dummy-legacy-model');assert.equal(s.stored.apiKey,'dummy-legacy-key');assert.match(s.nodes.get('message').textContent,/cleanup/i);
+  failCleanup=false;await s.click('save');assert.equal('apiKey' in s.stored,false);assert.equal('model' in s.stored,false);assert.equal('useAI' in s.stored,false);assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-legacy-key');assert.equal(s.nodes.get('save').disabled,false);
+});

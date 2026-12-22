@@ -6,10 +6,11 @@ const path=require('node:path');
 const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const code=fs.readFileSync(path.join(root,'i18n.js'),'utf8');
-function languageEngine({saved={},storageError}={}){
+const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
+function languageEngine({saved={},storageError,runtime={getManifest:()=>manifest}}={}){
   const document={documentElement:{lang:'en',dataset:{}},querySelectorAll:()=>[]};
   const reads=[];
-  const chrome={storage:{local:{async get(keys){
+  const chrome={runtime,storage:{local:{async get(keys){
     reads.push(Array.from(keys));
     if(storageError)throw storageError;
     return saved;
@@ -116,6 +117,28 @@ test('interpolation preserves repeated, falsy, and unfilled parameters',()=>{
   assert.equal(engine.t('editProfile',{name:'Tiếng Việt · 繁體中文'}),'Edit Tiếng Việt · 繁體中文');
   assert.equal(engine.t('count',{n:3}),'3 items recognised · frame {frame}');
 });
+
+for(const locale of ['en','vi','zh-CN','zh-TW']){
+  test(`interpolation treats replacement strings as literal text in ${locale}`,()=>{
+    const {engine}=languageEngine();
+    engine.setLanguage(locale);
+    const template=engine.t('editProfile');
+    for(const value of ['$&','$$',"$`","$'",'$1','AI $&','Tiếng Việt · 简体中文 · 繁體中文 · 🎨','',0,false]){
+      assert.equal(engine.t('editProfile',{name:value}),template.replace('{name}',()=>String(value)));
+      assert.equal(engine.t('{name}/{name}',{name:value}),`${value}/${value}`);
+    }
+  });
+  test(`interpolation uses one pass and preserves missing placeholders in ${locale}`,()=>{
+    const {engine}=languageEngine();
+    engine.setLanguage(locale);
+    assert.equal(engine.t('{first} {second} {first} {missing}',{first:'{second}',second:'literal'}),
+      '{second} literal {second} {missing}');
+    assert.equal(engine.t('{first} {second}',{second:'literal',first:'{second}'}),'{second} literal');
+    assert.equal(engine.t('count',{n:0,frame:'$&'}),engine.t('count').replace('{n}','0').replace('{frame}',()=>'$&'));
+    assert.equal(engine.t('{inherited} {own}',Object.assign(Object.create({inherited:'hidden'}),{own:false})),
+      '{inherited} false');
+  });
+}
 test('applying a subtree localizes only its selected text and attributes',()=>{
   const {engine,document}=languageEngine();
   engine.setLanguage('vi');
@@ -166,4 +189,57 @@ test('load propagates a storage failure without partially changing current setti
   await assert.rejects(engine.load(),error);
   assert.equal(engine.language,'vi');
   assert.equal(document.documentElement.dataset.theme,'light');
+});
+
+test('runtime version labels and popup use the installed manifest in every locale',()=>{
+  const version='8.7.6';
+  let reads=0;
+  const {engine,document}=languageEngine({runtime:{getManifest(){reads++;return {...manifest,version};}}});
+  const popup={dataset:{i18n:'runtimeVersion'},textContent:'',innerHTML:'unchanged'};
+  const settings={dataset:{i18n:'version'},textContent:''};
+  const subtitle={dataset:{i18n:'sidebarSubtitle'},textContent:''};
+  document.querySelectorAll=selector=>selector==='[data-i18n]'?[popup,settings,subtitle]:[];
+  for(const [locale,prefix,sidebar] of [['en','Version','Settings'],['vi','Phiên bản','Cài đặt'],
+    ['zh-CN','版本','设置'],['zh-TW','版本','設定']]){
+    engine.setLanguage(locale);
+    assert.equal(popup.textContent,version);
+    assert.equal(settings.textContent,`${prefix} ${version}`);
+    assert.equal(subtitle.textContent,`${sidebar} · v${version}`);
+    assert.equal(popup.innerHTML,'unchanged');
+  }
+  assert.equal(reads,1);
+});
+test('version labels remain readable when the extension runtime is unavailable',()=>{
+  for(const runtime of [null,{}, {getManifest:()=>undefined}, {getManifest:()=>({})},
+    {getManifest(){throw Error('Unavailable in synthetic preview');}}]){
+    const {engine}=languageEngine({runtime});
+    assert.equal(engine.t('runtimeVersion'),'');
+    assert.equal(engine.t('version'),'Version');
+    assert.equal(engine.t('sidebarSubtitle'),'Settings');
+  }
+});
+test('popup shows the manifest version before settings storage resolves or fails',async()=>{
+  const {engine}=languageEngine({storageError:new Error('Storage unavailable')});
+  const popupSource=fs.readFileSync(path.join(root,'popup.js'),'utf8');
+  const initialize=popupSource.slice(popupSource.indexOf('async function initialize(){'),
+    popupSource.indexOf('chrome.storage.onChanged?.addListener'));
+  const badge={textContent:''},calls=[];
+  const world={I:engine,t:engine.t,$:id=>{assert.equal(id,'runtimeVersion');return badge;},
+    SparkAppearance:{load(){throw Error('Not reached after storage failure');}},
+    loadAppearancePreferences:async()=>{throw Error('Storage unavailable');},
+    showMode:async()=>calls.push('mode'),refreshSiteStatus:async()=>calls.push('site'),scanPage:async()=>calls.push('scan')};
+  vm.runInNewContext(initialize+';globalThis.run=initialize;',world);
+  const ready=world.run();
+  assert.equal(badge.textContent,manifest.version);
+  await ready;
+  assert.equal(badge.textContent,manifest.version);
+  assert.deepEqual(calls,['mode','site','scan']);
+});
+
+test('settings lifecycle and operation outcomes have explicit copy in all four locales',()=>{
+  const {engine}=languageEngine();
+  for(const key of ['settingsLoading','settingsLoadFailed','retrySettings','settingsSaveFailed','savedEarlierEdits','settingsCleanupPending','appearanceResetFailed','appearanceResetSaved']){
+    engine.setLanguage('en');const english=engine.t(key);assert.notEqual(english,key);
+    for(const locale of ['vi','zh-CN','zh-TW']){engine.setLanguage(locale);assert.notEqual(engine.t(key),key);assert.notEqual(engine.t(key),english);}
+  }
 });

@@ -112,17 +112,29 @@ async function getInventory() {
     (inaccessible.length?'No requestable missing origin was identified; inspect frame errors.':'All discovered frames accessible.');
   return result;
 }
+function activeRecordedFrames() {
+  return [...recordedFrames.values()].filter(frame => !frame.lostOnReload);
+}
+function countFrameEvents(frames) {
+  return frames.reduce((count, frame) => count + (frame.eventCount || 0), 0);
+}
+function countSavedEvents() {
+  return recordings.reduce((count, entry) => count + countFrameEvents(entry.frames), 0);
+}
 function updateButtons() {
   $('startTrace').disabled = busy || recording;
   $('stopTrace').disabled = busy || !recording;
   $('capture').disabled = busy;
   $('export').disabled = busy;
   if ($('selectExports')) $('selectExports').disabled = busy;
-  $('clear').disabled = busy;
   $('recordState').textContent = recording ?
-    (recordingMode === 'active' ? `Recording in ${[...recordedFrames.values()].filter(f=>!f.lostOnReload).length} exercise iframe(s)` : 'Waiting for exercise iframe…') : (recorderError?'Error':recordings.length?'Stopped':'Idle');
+    (recordingMode === 'active' ? `Recording in ${activeRecordedFrames().length} exercise iframe(s)` : 'Waiting for exercise iframe…') : (recorderError?'Error':recordings.length?'Stopped':'Idle');
   $('recordCount').textContent = String(recordings.length);
-  if($('eventCount'))$('eventCount').textContent=String(recordings.reduce((n,r)=>n+r.frames.reduce((k,f)=>k+(f.eventCount||0),0),0)+[...recordedFrames.values()].reduce((n,f)=>n+(f.cachedTrace?.eventCount||0),0));
+  const eventCount = $('eventCount');
+  if (eventCount) {
+    const cachedEvents = [...recordedFrames.values()].reduce((count, frame) => count + (frame.cachedTrace?.eventCount || 0), 0);
+    eventCount.textContent = String(countSavedEvents() + cachedEvents);
+  }
   $('clear').disabled=busy||recording;
   if($('grantFrames'))$('grantFrames').disabled=busy||recording||permissionPending||!lastInventory.some(f=>!f.accessible&&f.permission==='needsApproval'&&f.permissionPattern);
 }
@@ -207,7 +219,7 @@ async function pollFrameCoverage() {
       });
       if(recordedFrames.size>=64){recorderError='Document generation limit reached; partial evidence retained.';stopRequested=true;break;}
     }
-    const attached = [...recordedFrames.values()].filter(f=>!f.lostOnReload);
+    const attached = activeRecordedFrames();
     if (attached.length) {
       recordingMode='active';
       status(`Recording in ${attached.length} exercise frame(s). Perform one normal answer interaction, then Stop recording.`);
@@ -239,7 +251,12 @@ async function startRecording() {
       if(!acquired)throw Error('This tab is already recording in another Inspector window. Stop it first.');
     }
     recorderError=null;stopRequested=false;sourceLost=false;
-    sourceOrigin=new URL((await chrome.tabs.get(tabId)).url).origin;
+    try {sourceOrigin=new URL((await chrome.tabs.get(tabId)).url).origin;}
+    catch(error){
+      // Startup can fail after taking the lock but before a recording owns it.
+      releaseLock?.();releaseLock=null;
+      throw error;
+    }
     recordedFrames = new Map();
     recordingStartedAt = new Date().toISOString();
     sessionPhase=$('phase')?.value || 'manual-reference';
@@ -281,7 +298,7 @@ async function finishRecording() {
   });
   let traceAfter=[];
   if(!sourceLost)try {traceAfter = await snapshotFrames(await getInventory());} catch {}
-  const total=meaningful.reduce((sum,f)=>sum+(f.eventCount||0),0);
+  const total=countFrameEvents(meaningful);
   const saved={sessionId,phase:sessionPhase,phaseEvidence:'operator-declared; not actor attribution',label:`interaction-${recordings.length+1}`,timestamp:new Date().toISOString(),startedAt:recordingStartedAt,
     verified:meaningful.length>0,
     verificationScope:'interaction-events-observed-only; not answer correctness',
@@ -303,7 +320,7 @@ async function exportJSON() {
     const destination = exporter ? await exporter.prepareDestination() : null;
     if (recording) await finishRecording();
     const appCoverage=lastInventory.filter(f=>f.accessible&&(f.interactionCount>0||f.correctionWidgets>0)).length;
-    const data={schemaVersion:'2.0',session:{sessionId,tabId,startedAt:recordingStartedAt,endedAt:new Date().toISOString(),topLevelOrigin:sourceOrigin},site:{adapter:lastInventory.some(f=>f.adapter==='ngl')?'ngl':'generic',adapters:[...new Set(lastInventory.filter(f=>f.accessible).map(f=>f.adapter||'ngl'))],detectionConfidence:'DOM signals; not answer evidence'},frames:lastInventory,diagnostics:coverageHistory,warnings:lastInventory.filter(f=>!f.accessible).map(f=>({frameId:f.frameId,reason:f.reason})),summary:{recordings:recordings.length,captures:captures.length,accessibleApplicationFrames:appCoverage,observedEvents:recordings.reduce((n,r)=>n+r.frames.reduce((m,f)=>m+(f.eventCount||0),0),0),verifiedRecordingCount:recordings.filter(r=>r.verified).length},tool:'Spark Exercise Inspector',version:TRACE_VERSION,exportedAt:new Date().toISOString(),
+    const data={schemaVersion:'2.0',session:{sessionId,tabId,startedAt:recordingStartedAt,endedAt:new Date().toISOString(),topLevelOrigin:sourceOrigin},site:{adapter:lastInventory.some(f=>f.adapter==='ngl')?'ngl':'generic',adapters:[...new Set(lastInventory.filter(f=>f.accessible).map(f=>f.adapter||'ngl'))],detectionConfidence:'DOM signals; not answer evidence'},frames:lastInventory,diagnostics:coverageHistory,warnings:lastInventory.filter(f=>!f.accessible).map(f=>({frameId:f.frameId,reason:f.reason})),summary:{recordings:recordings.length,captures:captures.length,accessibleApplicationFrames:appCoverage,observedEvents:countSavedEvents(),verifiedRecordingCount:recordings.filter(r=>r.verified).length},tool:'Spark Exercise Inspector',version:TRACE_VERSION,exportedAt:new Date().toISOString(),
       deepSchema:DEEP_SCHEMA,sourceTabId:tabId,framesLastSeen:lastInventory,frameProbeError:lastCoverageError,coverage:coverageHistory,captures,recordings};
     data.events=recordings.flatMap(r=>r.frames.flatMap(f=>(f.events||[]).map(e=>({...e,frameId:f.frameId,sessionId:r.sessionId}))));
     if(lastCoverageError)data.warnings.push({reason:'coverageWarning',detail:lastCoverageError});
@@ -348,6 +365,13 @@ async function clearAll() {
     status('Captures and interaction recordings cleared.');
   });
 }
+const appVersion = $('inspectorAppVersion');
+if (appVersion) {
+  try {
+    const version = chrome.runtime?.getManifest?.()?.version;
+    if (version) appVersion.textContent = ` v${version}`;
+  } catch {} // A standalone preview can still show the app name.
+}
 $('capture').addEventListener('click',capture);
 $('startTrace').addEventListener('click',startRecording);
 $('stopTrace').addEventListener('click',stopRecording);
@@ -356,7 +380,8 @@ $('selectExports')?.addEventListener('click',selectExports);
 $('clear').addEventListener('click',clearAll);
 updateButtons();
 if (globalThis.SparkInspectorExport) {
-  globalThis.SparkInspectorExport.initialized.then(() => {
+  globalThis.SparkInspectorExport.initialized.then(restored => {
+    if (restored === false) return; // A user selection owns the current folder status.
     const selected = globalThis.SparkInspectorExport.currentDirectory();
     $('folderStatus').textContent = selected ? `Remembered folder: ${selected}. Chrome may request write permission again.` :
       'No export folder selected. Export JSON opens Save As (or a browser download fallback).';

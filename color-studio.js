@@ -27,7 +27,7 @@
         const active=el.dataset.color===color;el.classList.toggle('is-selected',active);el.setAttribute('aria-pressed',String(active));
         const label=name(el.dataset.preset);el.setAttribute('aria-label',label);el.title=label;
       }
-      const hue=A.hueFromHex(color),roundedHue=Math.round(hue);
+      const hue=A.hueFromHex(color),roundedHue=Math.round(hue)%360;
       wheel.setAttribute('aria-valuenow',String(roundedHue));
       wheel.setAttribute('aria-valuetext',`${roundedHue}°`);
       wheel.setAttribute('aria-label',SparkI18n.t('colorWheel'));

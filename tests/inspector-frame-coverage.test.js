@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const script = fs.readFileSync(path.join(__dirname,'../inspector.js'),'utf8');
 
-async function harness() {
+async function harness(runtime) {
   const dom = new Map();
   const handlers = {};
   let poll = null;
@@ -20,6 +20,7 @@ async function harness() {
     return dom.get(id);
   };
   const chrome = {
+    runtime,
     tabs: {
       async get(){return {id:99,url:'https://learn.eltngl.com/dashboard/assignments/example',title:'NGL Spark'};},
       async query(){return [];},
@@ -47,6 +48,25 @@ async function harness() {
   return {node,handlers,state,getPoll:()=>poll,download:async()=>downloaded?JSON.parse(await downloaded.text()):null};
 }
 
+test('Inspector displays its installed app version without changing the JSON trace version',async()=>{
+  const manifest=require('../manifest.json');
+  for(const version of [manifest.version,'8.9.10']) {
+    const h=await harness({getManifest:()=>({version})});
+    assert.equal(h.node('inspectorAppVersion').textContent,` v${version}`);
+    await h.handlers['capture:click']();
+    await h.handlers['export:click']();
+    assert.equal((await h.download()).version,'3.4.0');
+  }
+});
+
+test('Inspector runs without a manifest API in standalone previews',async()=>{
+  for(const runtime of [undefined,{getManifest(){throw Error('unavailable');}}]) {
+    const h=await harness(runtime);
+    assert.equal(h.node('inspectorAppVersion').textContent,'');
+    assert.match(h.node('status').textContent,/Bound to this tab/);
+  }
+});
+
 test('empty Dashboard/nullblank recording is clearly marked unverified, not success',async()=>{
   const h=await harness();
   await h.handlers['startTrace:click']();
@@ -72,12 +92,17 @@ test('delayed exercise frame becomes attached automatically and produces verifie
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(h.state.started,1);
   assert.match(h.node('recordState').textContent,/Recording in 1 exercise iframe/);
+  assert.equal(h.node('eventCount').textContent,'5');
+  assert.equal(h.node('clear').disabled,true);
   await h.handlers['stopTrace:click']();
+  assert.equal(h.node('eventCount').textContent,'5');
+  assert.equal(h.node('clear').disabled,false);
   assert.equal(h.state.stopped,1);
   await h.handlers['export:click']();
   const data=await h.download();
   assert.equal(data.recordings[0].verified,true);
   assert.equal(data.recordings[0].frames[0].eventCount,5);
+  assert.equal(data.summary.observedEvents,5);
   assert.ok(data.coverage.some(s=>s.correctionFrames.length===1));
 });
 

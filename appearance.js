@@ -23,7 +23,8 @@
   function normalizeStrength(v){
     const n=Number(v);return Number.isFinite(n)?Math.min(100,Math.max(0,Math.round(n))):DEFAULT_STRENGTH;
   }
-  function rgb(hex){const s=normalizeColor(hex).slice(1);return [0,2,4].map(i=>parseInt(s.slice(i,i+2),16));}
+  function rgbFromNormalizedColor(color){const s=color.slice(1);return [0,2,4].map(i=>parseInt(s.slice(i,i+2),16));}
+  function rgb(hex){return rgbFromNormalizedColor(normalizeColor(hex));}
   function toHex(r,g,b){return '#'+[r,g,b].map(n=>Math.round(Math.max(0,Math.min(255,n))).toString(16).padStart(2,'0')).join('');}
   function hslToHex(h,s,l){
     h=((h%360)+360)%360; s=Math.min(1,Math.max(0,s)); l=Math.min(1,Math.max(0,l));
@@ -39,7 +40,7 @@
   }
   function apply(color=DEFAULT_COLOR,strength=DEFAULT_STRENGTH,root=document.documentElement){
     const normalizedColor=normalizeColor(color);
-    const [r,g,b]=rgb(normalizedColor), intensity=normalizeStrength(strength);
+    const [r,g,b]=rgbFromNormalizedColor(normalizedColor), intensity=normalizeStrength(strength);
     root.style.setProperty('--wall-rgb',`${r}, ${g}, ${b}`);
     root.style.setProperty('--wall-strength',String(intensity/100));
     root.style.setProperty('--wall-color',normalizedColor);
