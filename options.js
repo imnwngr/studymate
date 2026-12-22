@@ -142,6 +142,7 @@ function setInitialization(next){
 }
 function initialize(){
   if(initializationAttempt)return initializationAttempt;
+  const retrying=initialization==='failed';
   setInitialization('initializing');
   $('message').hidden=true;$('saveState').dataset.i18n='settingsLoading';$('saveState').textContent=t('settingsLoading');
   initializationAttempt=(async()=>{
@@ -160,12 +161,14 @@ function initialize(){
       render();
       setInitialization('ready');
       state.dirty=false;$('saveState').dataset.i18n='current';$('saveState').textContent=t('current');
+      if(retrying)$('save').focus?.();
       // Decorative effects are optional; they cannot invalidate loaded settings.
       try{SparkAppearance.attachGlint();}catch{}
     }catch{
       setInitialization('failed');
       $('saveState').dataset.i18n='settingsLoadFailed';$('saveState').textContent=t('settingsLoadFailed');
       message(t('settingsLoadFailed'),true);
+      $('retrySettings').focus?.();
     }
   })().finally(()=>{initializationAttempt=null;});
   return initializationAttempt;
