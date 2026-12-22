@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const script = fs.readFileSync(path.join(__dirname,'../inspector.js'),'utf8');
 
-async function harness() {
+async function harness(runtime) {
   const dom = new Map();
   const handlers = {};
   let poll = null;
@@ -20,6 +20,7 @@ async function harness() {
     return dom.get(id);
   };
   const chrome = {
+    runtime,
     tabs: {
       async get(){return {id:99,url:'https://learn.eltngl.com/dashboard/assignments/example',title:'NGL Spark'};},
       async query(){return [];},
@@ -46,6 +47,25 @@ async function harness() {
   await new Promise(resolve=>setImmediate(resolve));
   return {node,handlers,state,getPoll:()=>poll,download:async()=>downloaded?JSON.parse(await downloaded.text()):null};
 }
+
+test('Inspector displays its installed app version without changing the JSON trace version',async()=>{
+  const manifest=require('../manifest.json');
+  for(const version of [manifest.version,'8.9.10']) {
+    const h=await harness({getManifest:()=>({version})});
+    assert.equal(h.node('inspectorAppVersion').textContent,` v${version}`);
+    await h.handlers['capture:click']();
+    await h.handlers['export:click']();
+    assert.equal((await h.download()).version,'3.4.0');
+  }
+});
+
+test('Inspector runs without a manifest API in standalone previews',async()=>{
+  for(const runtime of [undefined,{getManifest(){throw Error('unavailable');}}]) {
+    const h=await harness(runtime);
+    assert.equal(h.node('inspectorAppVersion').textContent,'');
+    assert.match(h.node('status').textContent,/Bound to this tab/);
+  }
+});
 
 test('empty Dashboard/nullblank recording is clearly marked unverified, not success',async()=>{
   const h=await harness();

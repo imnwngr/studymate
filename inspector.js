@@ -348,6 +348,13 @@ async function clearAll() {
     status('Captures and interaction recordings cleared.');
   });
 }
+const appVersion = $('inspectorAppVersion');
+if (appVersion) {
+  try {
+    const version = chrome.runtime?.getManifest?.()?.version;
+    if (version) appVersion.textContent = ` v${version}`;
+  } catch {} // A standalone preview can still show the app name.
+}
 $('capture').addEventListener('click',capture);
 $('startTrace').addEventListener('click',startRecording);
 $('stopTrace').addEventListener('click',stopRecording);
