@@ -364,7 +364,10 @@ function settingsSnapshot(){
   return {aiProfiles:state.profiles.map(P.sanitizeProfile),aiMode:state.aiMode,activeProfileId:state.activeProfileId,uiLanguage:state.uiLanguage,uiTheme:state.uiTheme,uiBackdropColor:state.uiBackdropColor,uiBackdropStrength:state.uiBackdropStrength,autoNext:state.autoNext};
 }
 function commitRequest(groups,{migrateLegacy=false,cleanupLegacy=false,resetStyle=false}={}){
-  return {type:'SPARK_SETTINGS_COMMIT',groups:[...groups],expected:{...baseline,aiProfiles:baseline.aiProfiles.map(P.sanitizeProfile)},snapshot:settingsSnapshot(),migrateLegacy,cleanupLegacy,resetStyle,expectedModern};
+  const required=new Set(groups),expected={},snapshot={},draft=settingsSnapshot();
+  if(migrateLegacy||cleanupLegacy)required.add('providers');
+  for(const group of required){copyGroup(expected,baseline,group);copyGroup(snapshot,draft,group);}
+  return {type:'SPARK_SETTINGS_COMMIT',groups:[...groups],expected,snapshot,migrateLegacy,cleanupLegacy,resetStyle,expectedModern};
 }
 $('save').addEventListener('click',async()=>{
   if(disposed||initialization!=='ready'||preferencesBusy)return;
