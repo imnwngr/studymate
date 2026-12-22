@@ -27,6 +27,7 @@ function invalidateChangedConnection(){
 }
 function setPreferencesBusy(busy){
   preferencesBusy=busy;
+  // A pre-operation read cannot later undo an accepted save or reload baseline.
   if(busy){settingsRefresh++;pendingSettingsRefresh=true;}
   const blocked=initialization!=='ready'||busy;
   $('save').disabled=blocked;$('resetAppearance').disabled=blocked;$('reloadSettings').disabled=blocked;
@@ -51,9 +52,13 @@ function groupEqual(a,b,group){return groupKeys[group].every(key=>JSON.stringify
 function copyGroup(target,source,group){
   for(const key of groupKeys[group])target[key]=key==='aiProfiles'?source[key].map(P.sanitizeProfile):source[key];
 }
+function groupLabels(groups){
+  const keys={providers:'providers',language:'language',theme:'theme',wallpaper:'navAtmosphere',automation:'automationTitle'};
+  return groups.map(group=>t(keys[group])).join(I.language.startsWith('zh')?'、':', ');
+}
 function recordConflict(groups){
   for(const group of groups||[])if(Object.hasOwn(groupKeys,group))conflictGroups.add(group);
-  updateDirtyState();message(t('settingsConflict'),true);
+  updateDirtyState();message(t('settingsConflict',{groups:groupLabels([...conflictGroups])}),true);
 }
 function commitFailure(result,fallback='settingsSaveFailed'){
   if(result?.error==='conflict'){recordConflict(result.groups);return;}
@@ -271,7 +276,7 @@ $('resetAppearance').addEventListener('click',async()=>{
 $('reloadSettings').addEventListener('click',async()=>{
   if(disposed||initialization!=='ready'||preferencesBusy||!conflictGroups.size)return;
   const groups=[...conflictGroups],revisions={...groupRevisions};
-  if(!confirm(t('settingsReloadConfirm')))return;
+  if(!confirm(t('settingsReloadConfirm',{groups:groupLabels(groups)})))return;
   setPreferencesBusy(true);
   try{
     const stored=await chrome.storage.local.get(settingsKeys);

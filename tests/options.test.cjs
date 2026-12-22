@@ -192,3 +192,9 @@ test('Reset does not mark an unrelated pending legacy cleanup complete',async()=
 test('an old external read cannot roll back the baseline after an own successful provider Save',async()=>{
   const gate=deferred(),reading=deferred();let pauseNext=false;const s=setup({read:async(keys,stored)=>{const snapshot=structuredClone(Object.fromEntries(keys.filter(key=>stored[key]!==undefined).map(key=>[key,stored[key]])));if(pauseNext){pauseNext=false;reading.resolve();await gate.promise;}return snapshot;}});await s.ready();await s.change('profileName','Saved new profile');s.stored.uiTheme='light';pauseNext=true;const refreshing=s.emit({uiTheme:{}});await reading.promise;await s.click('save');gate.resolve();await refreshing;assert.equal(s.nodes.get('profileName').value,'Saved new profile');assert.equal(s.stored.aiProfiles[0].name,'Saved new profile');await s.change('profileName','Newest profile');await s.click('save');assert.equal(s.stored.aiProfiles[0].name,'Newest profile');assert.equal(vm.runInContext('state.dirty',s.context),false);
 });
+
+test('conflict messages and discard confirmation name only static group labels in every locale',async()=>{
+  for(const locale of ['en','vi','zh-CN','zh-TW']){
+    let prompt='';const s=setup({confirm:text=>{prompt=text;return false;}});await s.ready();await s.change('uiLanguage',locale,'change');await s.change('profileName','Private draft name');await s.change('uiTheme','light','change');s.stored.aiProfiles[0].name='Private other name';await s.click('save');const group=vm.runInContext("t('providers')",s.context);assert.ok(s.nodes.get('message').textContent.includes(group));await s.click('reloadSettings');assert.ok(prompt.includes(group));assert.doesNotMatch(prompt,/Private|dummy-key/);assert.equal(s.nodes.get('profileName').value,'Private draft name');assert.equal(s.nodes.get('uiTheme').value,'light');
+  }
+});
