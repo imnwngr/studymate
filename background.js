@@ -41,13 +41,17 @@ async function solveWithProfile(payload, profile, writing=false) {
   } finally {clearTimeout(timeout);}
 }
 
+async function readProviderSettings() {
+  if(chrome.storage.local.setAccessLevel)await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+  return chrome.storage.local.get(['aiProfiles','aiMode','activeProfileId','apiKey','model','useAI']);
+}
+
 async function runSolver(payload) {
   if(!payload||!Array.isArray(payload.questions)||payload.questions.length>MAX_QUESTIONS ||
     payload.questions.some(q=>!q||typeof q.id!=='string'||typeof q.context!=='string')) {
     throw new Error('Dữ liệu bài tập không hợp lệ hoặc quá dài.');
   }
-  if(chrome.storage.local.setAccessLevel)await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
-  const storage=await chrome.storage.local.get(['aiProfiles','aiMode','activeProfileId','apiKey','model','useAI']);
+  const storage=await readProviderSettings();
   const settings=SparkProviders.normalizeSettings(storage);
   const offline=SparkSolver.solve(payload);
   const selected=SparkProviders.selectedProfiles(settings);
@@ -86,8 +90,7 @@ chrome.runtime.onMessage.addListener((msg,sender,sendResponse)=>{
   if(msg?.type==='SPARK_TEXT_WRITING') {
     if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL('popup.html'))return false;
     (async()=>{
-      if(chrome.storage.local.setAccessLevel)await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
-      const stored=await chrome.storage.local.get(['aiProfiles','aiMode','activeProfileId','apiKey','model','useAI']);
+      const stored=await readProviderSettings();
       const profile=SparkProviders.resolveWritingProfile(stored);
       const result=await solveWithProfile(msg.exercise,profile,true);
       return result.answer;
