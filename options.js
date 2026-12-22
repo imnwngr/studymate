@@ -61,6 +61,11 @@ function renderLists(){
   $('profileCount').textContent=`${state.profiles.length} / ${P.MAX_PROFILES}`;
   $('addProfile').disabled=state.profiles.length>=P.MAX_PROFILES;
 }
+function setKeyVisibility(visible){
+  $('apiKey').type=visible?'text':'password';
+  const label=t(visible?'hide':'show');
+  $('toggleKey').textContent=label;$('toggleKey').setAttribute('aria-label',label+' API key');
+}
 function renderEditor(){
   const p=editing();$('profileEditor').hidden=!p;
   if(!p)return;
@@ -69,7 +74,7 @@ function renderEditor(){
   $('endpoint').value=p.endpoint;
   $('model').value=p.model;
   $('apiKey').value=p.apiKey;
-  $('apiKey').type='password';$('toggleKey').textContent=t('show');$('toggleKey').setAttribute('aria-label',t('show')+' API key');
+  setKeyVisibility(false);
   $('responseFormat').value=p.responseFormat;
   $('enabled').checked=p.enabled;
 }
@@ -150,9 +155,7 @@ for(const name of attrs){
   });
 }
 $('toggleKey').addEventListener('click',()=>{
-  const input=$('apiKey');input.type=input.type==='password'?'text':'password';
-  const show=input.type==='password';$('toggleKey').textContent=show?t('show'):t('hide');
-  $('toggleKey').setAttribute('aria-label',show?t('show')+' API key':t('hide')+' API key');
+  setKeyVisibility($('apiKey').type==='password');
 });
 $('testConnection').addEventListener('click',async()=>{
   const button=$('testConnection'), status=$('connectionStatus');
