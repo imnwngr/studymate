@@ -36,9 +36,11 @@
       return await new Promise((resolve, reject) => {
         const transaction = database.transaction(STORE, writing ? 'readwrite' : 'readonly');
         const request = writing ? transaction.objectStore(STORE).put(value, KEY) : transaction.objectStore(STORE).get(KEY);
-        request.onsuccess = () => resolve(request.result);
+        // A successful request can still be rolled back by a transaction abort.
+        transaction.oncomplete = () => resolve(request.result);
         request.onerror = () => reject(request.error || Error('IndexedDB access failed'));
         transaction.onerror = () => reject(transaction.error || Error('IndexedDB transaction failed'));
+        transaction.onabort = () => reject(transaction.error || Error('IndexedDB transaction aborted'));
       });
     } finally {database.close();}
   }

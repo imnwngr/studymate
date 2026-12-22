@@ -224,3 +224,36 @@ test('late initialization does not replace the folder status from the user selec
   read.complete(directory());await api.initialized;
   assert.equal(node('folderStatus').textContent,selectedStatus);
 });
+
+test('directory selection waits for transaction completion before reporting persistence success',async()=>{
+  const storage=controlledStorage();const {api}=freshExporter({indexedDB:storage.indexedDB,showDirectoryPicker:()=>Promise.resolve(directory())});
+  (await storage.nextTransaction()).complete();await api.initialized;
+  let settled=false;
+  const selection=api.chooseDirectory().then(result=>{settled=true;return result;});
+  const write=await storage.nextTransaction();
+  write.succeed();
+  // Drain settled promises while the controlled transaction remains incomplete.
+  await new Promise(setImmediate);
+  assert.equal(settled,false);
+  assert.equal(write.database.closed,false);
+  write.transaction.oncomplete();
+  assert.equal((await selection).storageWarning,null);
+  assert.equal(write.database.closed,true);
+});
+
+for (const message of ['commit aborted', null]) {
+  test(`transaction abort after request success is reported (${message||'no transaction error'})`,async()=>{
+    const storage=controlledStorage();const chosen=directory();
+    const {api}=freshExporter({indexedDB:storage.indexedDB,showDirectoryPicker:()=>Promise.resolve(chosen)});
+    (await storage.nextTransaction()).complete();await api.initialized;
+    const selection=api.chooseDirectory();
+    const write=await storage.nextTransaction();
+    write.succeed();write.abort(message);
+    const result=await selection;
+    assert.match(result.storageWarning,/Folder selected for this tab, but could not persist it:/);
+    assert.match(result.storageWarning,message?/commit aborted/:/transaction aborted/);
+    assert.equal(api.getStorageWarning(),result.storageWarning);
+    assert.equal((await api.prepareDestination()).handle,chosen);
+    assert.equal(write.database.closed,true);
+  });
+}
