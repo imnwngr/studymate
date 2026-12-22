@@ -59,7 +59,7 @@ test('remote profile needs key, local Ollama can omit it',()=>{
 test('schema mode sends strict schema for OpenAI',()=>{
   const body=P.requestBody(profile('openai'),payload);
   assert.equal(body.response_format.type,'json_schema');
-  assert.equal(body.model,'gpt-4o-mini');
+  assert.equal(body.model,'gpt-5.4-mini');
   assert.equal(body.messages[1].content.includes('I get home'),true);
   assert.equal(body.messages[1].content.includes('test-secret'),false);
 });
@@ -132,4 +132,17 @@ test('low-confidence agreement is not automatically applied',()=>{
   ]);
   assert.equal(x.answers[0].answer,'');
   assert.equal(x.answers[0].alternatives[0].answer,'late');
+});
+
+test('provider choices start with the new default and preserve existing IDs',()=>{
+  for(const id of Object.keys(P.PRESETS)){
+    const choices=P.modelChoices(id);
+    if(id==='custom'){assert.deepEqual(choices,[]);continue;}
+    assert.equal(choices[0],P.newProfile(id).model);
+    assert.equal(new Set(choices).size,choices.length);
+  }
+  assert.equal(P.newProfile('deepseek').model,'deepseek-flash');
+  assert.equal(P.normalizeSettings({apiKey:'dummy'}).profiles[0].model,'gpt-4o-mini');
+  const saved={...profile(),model:'user-model'};
+  assert.equal(P.normalizeSettings({aiProfiles:[saved]}).profiles[0].model,'user-model');
 });

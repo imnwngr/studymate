@@ -3,14 +3,24 @@
 (function (root) {
   'use strict';
   const PRESETS = Object.freeze({
-    openai: {label:'OpenAI',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',responseFormat:'json_schema'},
-    openrouter: {label:'OpenRouter',endpoint:'https://openrouter.ai/api/v1/chat/completions',model:'openai/gpt-4o-mini',responseFormat:'json_object'},
-    groq: {label:'Groq',endpoint:'https://api.groq.com/openai/v1/chat/completions',model:'llama-3.3-70b-versatile',responseFormat:'json_object'},
-    deepseek: {label:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model:'deepseek-chat',responseFormat:'json_object'},
-    gemini: {label:'Google Gemini (OpenAI-compatible)',endpoint:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-3.5-flash-lite',responseFormat:'json_object'},
-    ollama: {label:'Ollama (máy tính)',endpoint:'http://localhost:11434/v1/chat/completions',model:'llama3.2',responseFormat:'prompt_only'},
-    custom: {label:'Tùy chỉnh (OpenAI-compatible)',endpoint:'',model:'',responseFormat:'prompt_only'}
+    openai: {label:'OpenAI',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-5.4-mini',responseFormat:'json_schema'},
+    openrouter: {label:'OpenRouter',endpoint:'https://openrouter.ai/api/v1/chat/completions',model:'openai/gpt-5.4-mini',responseFormat:'json_object'},
+    groq: {label:'Groq',endpoint:'https://api.groq.com/openai/v1/chat/completions',model:'openai/gpt-oss-20b',responseFormat:'json_object'},
+    deepseek: {label:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model:'deepseek-flash',responseFormat:'json_object'},
+    gemini: {label:'Google Gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-3.5-flash-lite',responseFormat:'json_object'},
+    ollama: {label:'Ollama',endpoint:'http://localhost:11434/v1/chat/completions',model:'llama3.2',responseFormat:'prompt_only'},
+    custom: {label:'Custom (OpenAI-compatible)',endpoint:'',model:'',responseFormat:'prompt_only'}
   });
+  // Suggestions only. Custom IDs and previously saved profiles stay editable.
+  const alternatives={
+    openai:['gpt-5.4'],openrouter:['openai/gpt-5.4'],
+    groq:['openai/gpt-oss-120b'],deepseek:['deepseek-v4-pro'],
+    gemini:['gemini-3.6-flash'],ollama:['qwen3']
+  };
+  function modelChoices(provider){
+    if(!Object.hasOwn(PRESETS,provider)||provider==='custom')return [];
+    return [PRESETS[provider].model,...alternatives[provider]];
+  }
   const FORMATS = ['json_schema','json_object','prompt_only'];
   const AI_MODES = ['offline','single','compare'];
   const MAX_PROFILES = 8;
@@ -49,7 +59,7 @@
     // until saved through the new options page.
     const legacy=newProfile('openai','legacy-openai');
     legacy.apiKey=String(storage.apiKey||'');
-    legacy.model=String(storage.model||'gpt-4o-mini');
+    legacy.model=String(storage.model||(storage.apiKey?'gpt-4o-mini':PRESETS.openai.model));
     return {aiMode:storage.useAI?'single':'offline',activeProfileId:legacy.id,profiles:[legacy]};
   }
   function validateEndpoint(endpoint) {
@@ -194,6 +204,6 @@
     });
     return {answers:all,mode:'compare',warning:failures.length?`${failures.length} cấu hình không phản hồi: ${failures.map(f=>f.name).join(', ')}.`:''};
   }
-  root.SparkProviders={PRESETS,FORMATS,AI_MODES,MAX_PROFILES,SCHEMA,newProfile,sanitizeProfile,normalizeSettings,
+  root.SparkProviders={PRESETS,modelChoices,FORMATS,AI_MODES,MAX_PROFILES,SCHEMA,newProfile,sanitizeProfile,normalizeSettings,
     validateEndpoint,originPattern,validateProfile,resolveWritingProfile,selectedProfiles,requestBody,parseContent,normalizeAnswers,mergeComparison};
 })(typeof self!=='undefined'?self:globalThis);
