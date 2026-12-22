@@ -19,7 +19,10 @@
     for(const radio of document.querySelectorAll('input[name="uiVisualStyle"]'))radio.checked=radio.value===selected;
     return selected;
   }
-  function announce(key){const node=document.getElementById('styleSaveStatus');if(node)node.textContent=key?(globalThis.SparkI18n?.t(key)||key):'';}
+  function announce(key){
+    const node=document.getElementById('styleSaveStatus');
+    if(node)node.textContent=key?[].concat(key).map(value=>globalThis.SparkI18n?.t(value)||value).join(' '):'';
+  }
   async function refreshStyle(revision=selectionRevision){
     const refresh=++refreshRevision;
     try{
@@ -54,7 +57,7 @@
       if(kind==='reset')resetFailed=!ok;
       if(revision===selectionRevision){
         await refreshStyle(revision);
-        if(revision===selectionRevision)announce(resetFailed?'appearanceResetFailed':ok?(kind==='reset'?'appearanceResetSaved':'styleSaved'):'styleSaveFailed');
+        if(revision===selectionRevision)announce(resetFailed?(kind==='style'&&!ok?['appearanceResetFailed','styleSaveFailed']:'appearanceResetFailed'):ok?(kind==='reset'?'appearanceResetSaved':'styleSaved'):'styleSaveFailed');
       }
       return {ok,kind};
     }
@@ -71,7 +74,11 @@
     apply(STYLES[0]);
     return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65},'reset');
   }
-  function markThemePreview(){themeRevision++;themeOwned=true;}
+  function markThemePreview(persistedTheme){
+    themeRevision++;themeOwned=true;
+    // Only guarded authoritative reads pass a value; ordinary previews never cache.
+    if(persistedTheme!==undefined){themeRefreshRevision++;cacheMode(persistedTheme);}
+  }
   function clearResetFailure(){if(resetFailed){resetFailed=false;announce('');}}
   try{apply(localStorage.getItem(cacheKey));root.dataset.theme=mode(localStorage.getItem(modeKey));}catch{apply(STYLES[0]);}
   persistedStyle=selected;

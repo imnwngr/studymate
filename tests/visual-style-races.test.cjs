@@ -133,3 +133,16 @@ test('older theme refresh cannot replace cache after a newer response',async()=>
   const first=s.emitTheme('light');s.data.uiTheme='system';await s.emitTheme('system');older.resolve({uiTheme:'light'});await first;
   assert.equal(s.cache.get('spark.appearance-mode'),'system');assert.equal(s.root.dataset.theme,'system');
 });
+
+
+test('an authoritative owner snapshot updates saved theme cache and rejects older bootstrap',async()=>{
+  const initial=deferred();const s=harness({cachedMode:'light',read:(keys,n,data)=>n===0?initial.promise:Object.fromEntries(keys.map(k=>[k,data[k]]))});
+  s.root.dataset.theme='system';s.api.markThemePreview('system');s.root.dataset.theme='light';s.api.markThemePreview();
+  initial.resolve({uiVisualStyle:'liquid-glass',uiTheme:'dark'});await s.api.ready;
+  assert.equal(s.cache.get('spark.appearance-mode'),'system');assert.equal(s.root.dataset.theme,'light');
+});
+test('a failed style write cannot conceal its failure behind an earlier failed reset',async()=>{
+  const s=harness({write:()=>{throw Error('synthetic write failure');}});await s.api.ready;
+  await s.api.reset();await s.api.save('paper-atelier');
+  assert.match(s.status.textContent,/appearanceResetFailed/);assert.match(s.status.textContent,/styleSaveFailed/);
+});
