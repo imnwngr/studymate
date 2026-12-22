@@ -1,8 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function deferred(){let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};}
-function setup({request=async()=>true,persist=async()=>{},reset=async()=>{}}={}){
-  const nodes=new Map(),cache=new Map(),writes=[],permissionCalls=[];
+function deferred(){let resolve,reject;const promise=new Promise((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
+function setup({request=async()=>true,persist=async()=>{},reset=async()=>({ok:true,kind:'reset'}),read,access=async()=>{},cleanup=async()=>{},initial}={}){
+  const nodes=new Map(),cache=new Map(),writes=[],removals=[],reads=[],permissionCalls=[];
   function node(id=''){
     if(id&&nodes.has(id))return nodes.get(id);
     const classes=new Set(),e={value:'',checked:false,hidden:false,disabled:false,textContent:'',type:'password',dataset:{},children:[],listeners:{},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),toggle:(k,v)=>v?classes.add(k):classes.delete(k),contains:k=>classes.has(k)},addEventListener:(name,f)=>e.listeners[name]=f,setAttribute:(k,v)=>e[k]=v,append:(...children)=>e.children.push(...children),replaceChildren:()=>e.children=[],scrollIntoView:()=>{}};
@@ -10,14 +10,14 @@ function setup({request=async()=>true,persist=async()=>{},reset=async()=>{}}={})
   }
   const radios=['offline','single','compare'].map(value=>Object.assign(node(),{value,checked:value==='offline'}));
   const profile={id:'synthetic',name:'Synthetic',provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',apiKey:'dummy-key',responseFormat:'json_schema',enabled:true};
-  const stored={aiProfiles:[profile],aiMode:'single',activeProfileId:profile.id,uiLanguage:'en',uiTheme:'dark',uiBackdropColor:'#90adce',uiBackdropStrength:65,autoNext:false};
+  const stored={aiProfiles:[profile],aiMode:'single',activeProfileId:profile.id,uiLanguage:'en',uiTheme:'dark',uiBackdropColor:'#90adce',uiBackdropStrength:65,autoNext:false};if(initial){for(const key of Object.keys(stored))delete stored[key];Object.assign(stored,structuredClone(initial));}
   const root={dataset:{},style:{setProperty(){}}};
-  const context=vm.createContext({URL,crypto:require('node:crypto').webcrypto,Event:class{},confirm:()=>true,document:{documentElement:root,getElementById:node,createElement:()=>node(),dispatchEvent(){},querySelectorAll:q=>q.includes('aiMode')?radios:[],querySelector:q=>q.includes(':checked')?radios.find(r=>r.checked):radios.find(r=>q.includes(`value="${r.value}"`))},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},window:{matchMedia:()=>({matches:true})},chrome:{storage:{local:{get:async keys=>Object.fromEntries(keys.map(k=>[k,stored[k]])),set:async patch=>{writes.push(patch);await persist(patch);Object.assign(stored,patch);},remove:async keys=>keys.forEach(k=>delete stored[k]),setAccessLevel:async()=>{}}},permissions:{request:opts=>{permissionCalls.push(opts);return request(opts);}},runtime:{getManifest:()=>({version:'1.0'}),sendMessage:async()=>({ok:true})}},SparkVisualStyle:{reset},SparkColorStudio:{mount:notify=>({set:(color,strength,emit)=>{if(emit)notify({color,strength});}})}});
+  const context=vm.createContext({URL,crypto:require('node:crypto').webcrypto,Event:class{},confirm:()=>true,document:{documentElement:root,getElementById:node,createElement:()=>node(),dispatchEvent(){},querySelectorAll:q=>q.includes('aiMode')?radios:[],querySelector:q=>q.includes(':checked')?radios.find(r=>r.checked):radios.find(r=>q.includes(`value="${r.value}"`))},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},window:{matchMedia:()=>({matches:true})},chrome:{storage:{local:{get:async keys=>{reads.push(keys);if(read)return read(keys,stored);return Object.fromEntries(keys.map(k=>[k,stored[k]]));},set:async patch=>{writes.push(structuredClone(patch));await persist(patch);Object.assign(stored,structuredClone(patch));},remove:async keys=>{removals.push(keys);await cleanup(keys);keys.forEach(k=>delete stored[k]);},setAccessLevel:access}},permissions:{request:opts=>{permissionCalls.push(opts);return request(opts);}},runtime:{getManifest:()=>({version:'1.0'}),sendMessage:async()=>({ok:true})}},SparkVisualStyle:{reset},SparkColorStudio:{mount:notify=>({set:(color,strength,emit)=>{if(emit)notify({color,strength});}})}});
   for(const file of ['providers.js','i18n.js','appearance.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context);
   // Expose only the existing startup promise; execute all real event handlers unchanged.
   vm.runInContext(fs.readFileSync('options.js','utf8').replace('initialize().catch','globalThis.ready=initialize().catch'),context);
-  async function ready(){await context.ready;for(const radio of radios)radio.checked=radio.value==='single';}
-  return {ready,nodes,stored,writes,permissionCalls,context,change:async(id,value,event='input')=>{node(id).value=value;return node(id).listeners[event]();},click:id=>node(id).listeners.click()};
+  async function ready(){await context.ready;const mode=vm.runInContext('state.aiMode',context);for(const radio of radios)radio.checked=radio.value===mode;}
+  return {ready,nodes,stored,writes,removals,reads,permissionCalls,context,mode:value=>{for(const r of radios)r.checked=r.value===value;return radios.find(r=>r.checked).listeners.change();},color:(color,strength)=>vm.runInContext(`colorStudio.set(${JSON.stringify(color)},${strength},true)`,context),change:async(id,value,event='input')=>{node(id).value=value;return node(id).listeners[event]();},click:id=>node(id).listeners.click()};
 }
 test('settings save retains the exact storage schema and requests only selected endpoint origins',async()=>{
   const s=setup();await s.ready();await s.click('save');
@@ -38,4 +38,28 @@ test('appearance reset and settings save cannot run conflicting writes concurren
   const reset=deferred();const s=setup({reset:()=>reset.promise});await s.ready();const resetting=s.click('resetAppearance');
   assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('resetAppearance').disabled,true);reset.resolve();await resetting;assert.equal(s.nodes.get('save').disabled,false);
   const permission=deferred();const other=setup({request:()=>permission.promise});await other.ready();const saving=other.click('save');assert.equal(other.nodes.get('resetAppearance').disabled,true);permission.resolve(true);await saving;assert.equal(other.nodes.get('resetAppearance').disabled,false);
+});
+
+for(const pending of ['access','storage'])test(`initialization blocks Save, Reset and form edits while ${pending} is pending`,async()=>{
+  const gate=deferred();const initial={aiProfiles:[{id:'a',name:'A',provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',model:'dummy-model',apiKey:'dummy-a',enabled:true},{id:'b',name:'B',provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',model:'dummy-model',apiKey:'dummy-b',enabled:true}],aiMode:'compare',activeProfileId:'b',uiLanguage:'vi',uiTheme:'dark',uiBackdropColor:'#aabbcc',uiBackdropStrength:35,autoNext:false};
+  let resets=0;const s=setup({initial,...(pending==='access'?{access:()=>gate.promise}:{read:async(keys,stored)=>{await gate.promise;return Object.fromEntries(keys.map(k=>[k,stored[k]]));}}),reset:async()=>{resets++;return {ok:true};}});
+  await s.click('save');await s.click('resetAppearance');await s.click('addProfile');await s.change('uiTheme','light','change');
+  assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('resetAppearance').disabled,true);assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);assert.equal(resets,0);assert.deepEqual(s.stored,initial);
+  gate.resolve();await s.ready();assert.equal(s.nodes.get('save').disabled,false);assert.equal(s.nodes.get('resetAppearance').disabled,false);assert.equal(vm.runInContext('state.profiles.length',s.context),2);assert.equal(s.nodes.get('uiTheme').value,'dark');assert.equal(s.nodes.get('apiKey').value,'dummy-b');assert.equal(s.writes.length,0);
+});
+test('empty initialized settings are distinct from failed reads',async()=>{
+  const s=setup({initial:{aiProfiles:[],aiMode:'offline'}});await s.ready();await s.click('save');assert.equal(s.writes.length,1);assert.equal(s.stored.aiProfiles.length,0);assert.equal(s.nodes.get('save').disabled,false);
+});
+for(const stage of ['access','storage'])test(`failed ${stage} initialization preserves data and Retry recovers without duplicate controls`,async()=>{
+  let failures=2;const fail=async()=>{if(failures-->0)throw Error('sensitive dummy configuration must not appear');};
+  const s=setup(stage==='access'?{access:fail}:{read:async(keys,stored)=>{await fail();return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});const before=structuredClone(s.stored);
+  await s.ready();assert.equal(s.nodes.get('save').disabled,true);assert.equal(s.nodes.get('retrySettings').hidden,false);assert.doesNotMatch(s.nodes.get('message').textContent,/sensitive dummy/);
+  const count=s.nodes.get('provider').children.length;await s.click('save');await s.click('resetAppearance');assert.deepEqual(s.stored,before);assert.equal(s.writes.length,0);assert.equal(s.removals.length,0);
+  await s.click('retrySettings');assert.equal(s.nodes.get('save').disabled,true);await s.click('retrySettings');assert.equal(s.nodes.get('save').disabled,false);assert.equal(s.nodes.get('retrySettings').hidden,true);assert.equal(s.nodes.get('provider').children.length,count);assert.deepEqual(s.stored,before);
+});
+test('repeated Retry clicks do not overlap initialization or install extra listeners',async()=>{
+  const gate=deferred(),reading=deferred();let reads=0;const s=setup({read:async(keys,stored)=>{if(++reads===1)throw Error('read failed');reading.resolve();await gate.promise;return Object.fromEntries(keys.map(k=>[k,stored[k]]));}});await s.ready();const retry=s.click('retrySettings');await reading.promise;await s.click('retrySettings');assert.equal(reads,2);assert.equal(s.nodes.get('save').disabled,true);gate.resolve();await retry;assert.equal(s.nodes.get('save').disabled,false);assert.equal(s.nodes.get('provider').children.length,vm.runInContext('Object.keys(P.PRESETS).length',s.context));
+});
+test('Save and Reset are disabled in initial HTML before scripts run',()=>{
+  const html=fs.readFileSync('options.html','utf8');for(const id of ['save','resetAppearance'])assert.match(html,new RegExp(`<button[^>]*id="${id}"[^>]*disabled|<button[^>]*disabled[^>]*id="${id}"`));assert.match(html,/<div[^>]*id="settingsContent"[^>]*inert/);
 });

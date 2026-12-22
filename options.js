@@ -3,17 +3,21 @@ const $=id=>document.getElementById(id);
 const I=SparkI18n;const t=(key,args)=>I.t(key,args);
 const P=SparkProviders;
 const state={aiMode:'offline',activeProfileId:'',profiles:[],editingId:'',dirty:false,uiLanguage:'en',uiTheme:'system',uiBackdropColor:SparkAppearance.DEFAULT_COLOR,uiBackdropStrength:SparkAppearance.DEFAULT_STRENGTH,autoNext:true};
-const colorStudio=SparkColorStudio.mount(({color,strength})=>{state.uiBackdropColor=color;state.uiBackdropStrength=strength;markDirty();});
+let initialization='initializing',initializationAttempt=null;
+const colorStudio=SparkColorStudio.mount(({color,strength})=>{if(initialization!=='ready'){colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);return;}state.uiBackdropColor=color;state.uiBackdropStrength=strength;markDirty();});
 const attrs=['profileName','endpoint','model','apiKey','responseFormat','enabled'];
 let preferencesBusy=false;
 function setPreferencesBusy(busy){
-  preferencesBusy=busy;$('save').disabled=busy;$('resetAppearance').disabled=busy;
+  preferencesBusy=busy;
+  const blocked=initialization!=='ready'||busy;
+  $('save').disabled=blocked;$('resetAppearance').disabled=blocked;
 }
 
 function message(text,bad=false){
   const e=$('message');e.hidden=false;e.textContent=text;e.className='status settings-toast '+(bad?'error':'success');
 }
 function markDirty(){
+  if(initialization!=='ready')return;
   state.dirty=true;
   $('saveState').textContent=t('dirty');
   $('saveDot').classList.add('is-dirty');
@@ -57,7 +61,7 @@ function renderLists(){
     info.append(name,meta);
     button.append(avatar,info);
     if(p.id===state.activeProfileId){const tag=document.createElement('span');tag.className='profile-selection';tag.textContent=t('primary');button.append(tag);}
-    button.addEventListener('click',()=>{state.editingId=p.id;renderLists();renderEditor();});
+    button.addEventListener('click',()=>{if(initialization!=='ready')return;state.editingId=p.id;renderLists();renderEditor();});
     list.append(button);
   }
   main.value=state.activeProfileId;
@@ -84,6 +88,7 @@ function renderEditor(){
 }
 function render(){renderMode();renderLists();renderEditor();}
 function addProfile(provider){
+  if(initialization!=='ready')return;
   if(state.profiles.length>=P.MAX_PROFILES){message(t('maxProfiles'),true);return;}
   const p=P.newProfile(provider);
   state.profiles.push(p);state.editingId=p.id;
@@ -92,26 +97,52 @@ function addProfile(provider){
   render();markDirty();
   $('profileEditor').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
-async function initialize(){
-  populateProviders($('newProvider'));populateProviders($('provider'));
-  if(chrome.storage.local.setAccessLevel)await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
-  const appearance=await I.load();
-  Object.assign(state,appearance);
-  const wallpaper=await SparkAppearance.load();Object.assign(state,wallpaper);colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);SparkAppearance.attachGlint();
-  $('uiLanguage').value=state.uiLanguage; $('uiTheme').value=state.uiTheme;
-  const savedPrefs=await chrome.storage.local.get(['autoNext']);
-  state.autoNext=savedPrefs.autoNext!==false;$('autoNext').checked=state.autoNext;
-  const stored=await chrome.storage.local.get(['aiProfiles','aiMode','activeProfileId','apiKey','model','useAI']);
-  const config=P.normalizeSettings(stored);
-  Object.assign(state,config);
-  state.editingId=config.activeProfileId||config.profiles[0]?.id||'';
-  render();
+// All values included in Save must come from a successful configuration read.
+const settingsKeys=['aiProfiles','aiMode','activeProfileId','apiKey','model','useAI','uiLanguage','uiTheme','uiBackdropColor','uiBackdropStrength','autoNext'];
+populateProviders($('newProvider'));populateProviders($('provider'));
+function setInitialization(next){
+  initialization=next;
+  document.documentElement.dataset.settingsState=next;
+  $('settingsContent').inert=next!=='ready';
+  $('settingsContent').setAttribute('aria-busy',String(next==='initializing'));
+  $('retrySettings').hidden=next!=='failed';
+  $('retrySettings').disabled=next==='initializing';
+  setPreferencesBusy(preferencesBusy);
 }
+function initialize(){
+  if(initializationAttempt)return initializationAttempt;
+  setInitialization('initializing');
+  $('message').hidden=true;$('saveState').textContent=t('settingsLoading');
+  initializationAttempt=(async()=>{
+    try{
+      if(chrome.storage.local.setAccessLevel)await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+      const stored=await chrome.storage.local.get(settingsKeys);
+      const config=P.normalizeSettings(stored);
+      const preferences={uiLanguage:I.languages.includes(stored.uiLanguage)?stored.uiLanguage:'en',uiTheme:['light','dark','system'].includes(stored.uiTheme)?stored.uiTheme:'system',uiBackdropColor:SparkAppearance.normalizeColor(stored.uiBackdropColor),uiBackdropStrength:SparkAppearance.normalizeStrength(stored.uiBackdropStrength),autoNext:stored.autoNext!==false};
+      Object.assign(state,config,preferences);
+      state.editingId=config.activeProfileId||config.profiles[0]?.id||'';
+      I.setLanguage(state.uiLanguage);I.setTheme(state.uiTheme);
+      SparkVisualStyle.markThemePreview?.();
+      colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
+      $('uiLanguage').value=state.uiLanguage;$('uiTheme').value=state.uiTheme;$('autoNext').checked=state.autoNext;
+      render();
+      setInitialization('ready');markSaved();
+      // Decorative effects are optional; they cannot invalidate loaded settings.
+      try{SparkAppearance.attachGlint();}catch{}
+    }catch{
+      setInitialization('failed');
+      $('saveState').textContent=t('settingsLoadFailed');
+      message(t('settingsLoadFailed'),true);
+    }
+  })().finally(()=>{initializationAttempt=null;});
+  return initializationAttempt;
+}
+$('retrySettings').addEventListener('click',()=>initialization==='failed'?initialize():undefined);
 for(const radio of document.querySelectorAll('input[name="aiMode"]')){
-  radio.addEventListener('change',()=>{state.aiMode=currentMode();renderMode();markDirty();});
+  radio.addEventListener('change',()=>{if(initialization!=='ready')return;state.aiMode=currentMode();renderMode();markDirty();});
 }
 $('resetAppearance').addEventListener('click',async()=>{
-  if(preferencesBusy)return;
+  if(initialization!=='ready'||preferencesBusy)return;
   setPreferencesBusy(true);
   try{
     state.uiTheme='system';$('uiTheme').value='system';I.setTheme('system');
@@ -120,19 +151,20 @@ $('resetAppearance').addEventListener('click',async()=>{
     await SparkVisualStyle.reset();
   }finally{setPreferencesBusy(false);}
 });
-$('uiLanguage').addEventListener('change',()=>{state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);render();document.dispatchEvent(new Event('spark-language-changed'));markDirty();});
-$('uiTheme').addEventListener('change',()=>{state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);markDirty();});
-$('autoNext').addEventListener('change',()=>{state.autoNext=$('autoNext').checked;markDirty();});
-$('activeProfile').addEventListener('change',()=>{state.activeProfileId=$('activeProfile').value;renderLists();markDirty();});
+$('uiLanguage').addEventListener('change',()=>{if(initialization!=='ready')return;state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);render();document.dispatchEvent(new Event('spark-language-changed'));markDirty();});
+$('uiTheme').addEventListener('change',()=>{if(initialization!=='ready')return;state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);markDirty();});
+$('autoNext').addEventListener('change',()=>{if(initialization!=='ready')return;state.autoNext=$('autoNext').checked;markDirty();});
+$('activeProfile').addEventListener('change',()=>{if(initialization!=='ready')return;state.activeProfileId=$('activeProfile').value;renderLists();markDirty();});
 $('addProfile').addEventListener('click',()=>addProfile($('newProvider').value));
 $('removeProfile').addEventListener('click',()=>{
+  if(initialization!=='ready')return;
   const p=editing();if(!p)return;
   if(!confirm(t('deleteAsk',{name:p.name})))return;
   state.profiles=state.profiles.filter(x=>x.id!==p.id);
   if(state.activeProfileId===p.id)state.activeProfileId=state.profiles[0]?.id||'';
   state.editingId=state.profiles[0]?.id||'';render();markDirty();
 });
-$('provider').addEventListener('change',()=>{
+$('provider').addEventListener('change',()=>{if(initialization!=='ready')return;
   const p=editing();if(!p)return;
   const oldName=P.PRESETS[p.provider].label;
   const preset=P.PRESETS[$('provider').value];
@@ -145,6 +177,7 @@ $('provider').addEventListener('change',()=>{
 });
 for(const name of attrs){
   $(name).addEventListener(name==='enabled'?'change':'input',()=>{
+    if(initialization!=='ready')return;
     const p=editing();if(!p)return;
     const field=name==='profileName'?'name':name;
     const value=name==='enabled'?$('enabled').checked:$(name).value;
@@ -163,9 +196,11 @@ for(const name of attrs){
   });
 }
 $('toggleKey').addEventListener('click',()=>{
+  if(initialization!=='ready')return;
   setKeyVisibility($('apiKey').type==='password');
 });
 $('testConnection').addEventListener('click',async()=>{
+  if(initialization!=='ready')return;
   const button=$('testConnection'), status=$('connectionStatus');
   button.disabled=true;status.textContent='Connecting…';
   try {
@@ -178,7 +213,7 @@ $('testConnection').addEventListener('click',async()=>{
   finally{button.disabled=false;}
 });
 $('save').addEventListener('click',async()=>{
-  if(preferencesBusy)return;
+  if(initialization!=='ready'||preferencesBusy)return;
   setPreferencesBusy(true);
   try {
     state.aiMode=currentMode();
@@ -204,4 +239,4 @@ for(const link of document.querySelectorAll('[data-nav]')){
     document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('is-active',a===link));
   });
 }
-initialize().catch(e=>message(t('loadFailed',{error:e.message}),true));
+initialize().catch(()=>{});

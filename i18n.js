@@ -53,6 +53,12 @@
     'zh-CN':{version:`版本${versionSuffix}`,sidebarSubtitle:`设置${sidebarVersion}`,appearanceNote:'风格自动保存。模式、语言和颜色需点击保存。'},
     'zh-TW':{version:`版本${versionSuffix}`,sidebarSubtitle:`設定${sidebarVersion}`,appearanceNote:'風格自動儲存。模式、語言和顏色需點選儲存。'}
   };
+  const settingsLifecycleCopy={
+    en:{settingsLoading:'Loading settings…',settingsLoadFailed:'Settings could not be loaded. Your saved configuration is unchanged. Retry to continue.',retrySettings:'Retry loading settings'},
+    vi:{settingsLoading:'Đang tải cài đặt…',settingsLoadFailed:'Không tải được cài đặt. Cấu hình đã lưu vẫn được giữ nguyên. Hãy thử lại.',retrySettings:'Thử tải lại cài đặt'},
+    'zh-CN':{settingsLoading:'正在加载设置…',settingsLoadFailed:'无法加载设置。已保存的配置未更改。请重试。',retrySettings:'重新加载设置'},
+    'zh-TW':{settingsLoading:'正在載入設定…',settingsLoadFailed:'無法載入設定。已儲存的組態未變更。請重試。',retrySettings:'重新載入設定'}
+  };
   const siteCopy={
     en:{siteRegistered:'Supported website — {site}',siteUnregistered:'Website not in the supported list. Scan and Solve may still work.',siteAccessUnavailable:'Page access is unavailable. Check site permissions.',siteSomeFramesUnavailable:'Some frames are inaccessible. Check site permissions.',siteScanFailed:'Scan failed in an accessible frame. See extension diagnostics.',genericSubmitUnsupported:'Submission is not available for this adapter.',genericNavigationUnsupported:'Automatic navigation is not available for this adapter.'},
     vi:{siteRegistered:'Trang web được hỗ trợ — {site}',siteUnregistered:'Trang web chưa có trong danh sách hỗ trợ. Quét và Giải vẫn có thể hoạt động.',siteAccessUnavailable:'Không thể truy cập trang. Hãy kiểm tra quyền truy cập trang web.',siteSomeFramesUnavailable:'Không thể truy cập một số khung. Hãy kiểm tra quyền trang web.',siteScanFailed:'Không quét được một khung đã truy cập. Hãy xem chẩn đoán của tiện ích.',genericSubmitUnsupported:'Bộ điều hợp này chưa hỗ trợ nộp bài.',genericNavigationUnsupported:'Bộ điều hợp này chưa hỗ trợ tự động chuyển bài.'},
@@ -67,7 +73,7 @@
   };
   const baseCopy={en,vi,'zh-CN':zhCN,'zh-TW':zhTW};
   const supported=new Set(Object.keys(baseCopy));
-  const copyGroups=[appearanceCopy,styleCopy,settingsCopy,siteCopy,inspectorCopy];
+  const copyGroups=[appearanceCopy,styleCopy,settingsCopy,settingsLifecycleCopy,siteCopy,inspectorCopy];
   const supplementalCopy={};
   for(const locale of supported){
     supplementalCopy[locale]=Object.assign({},...copyGroups.map(group=>group[locale]));
