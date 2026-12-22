@@ -82,3 +82,12 @@ test('double Save clicks use one write and no intervening Reset',async()=>{
 test('normalization keeps the nullish wallpaper fallback and does not write during loading',async()=>{
   const s=setup({initial:{aiProfiles:[],aiMode:'offline',uiBackdropStrength:null}});await s.ready();assert.equal(vm.runInContext('state.uiBackdropStrength',s.context),65);assert.equal(s.writes.length,0);
 });
+test('legacy cleanup failure reports partial success rather than failure to persist',async()=>{
+  const s=setup({cleanup:async()=>{throw Error('cleanup failed');}});await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.equal(s.stored.uiTheme,'light');assert.equal(vm.runInContext('state.dirty',s.context),false);assert.match(s.nodes.get('message').textContent,/saved.*cleanup/i);assert.doesNotMatch(s.nodes.get('message').textContent,/cleanup failed/);assert.equal(s.nodes.get('save').disabled,false);
+});
+test('edits during legacy cleanup remain dirty even when cleanup succeeds',async()=>{
+  const gate=deferred(),cleaning=deferred();const s=setup({cleanup:()=>{cleaning.resolve();return gate.promise;}});await s.ready();await s.change('uiTheme','light','change');const saving=s.click('save');await cleaning.promise;await s.change('uiLanguage','vi','change');gate.resolve();await saving;assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.stored.uiLanguage,'en');assert.match(s.nodes.get('message').textContent,/chưa được lưu/);
+});
+test('cleanup warning and newer unsaved edits are both retained',async()=>{
+  const gate=deferred(),cleaning=deferred();const s=setup({cleanup:()=>{cleaning.resolve();return gate.promise;}});await s.ready();const saving=s.click('save');await cleaning.promise;await s.change('uiTheme','light','change');gate.reject(Error('cleanup failed'));await saving;assert.equal(vm.runInContext('state.dirty',s.context),true);assert.match(s.nodes.get('message').textContent,/cleanup/i);assert.match(s.nodes.get('message').textContent,/unsaved/i);
+});

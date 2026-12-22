@@ -126,7 +126,8 @@ function initialize(){
       colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
       $('uiLanguage').value=state.uiLanguage;$('uiTheme').value=state.uiTheme;$('autoNext').checked=state.autoNext;
       render();
-      setInitialization('ready');markSaved();
+      setInitialization('ready');
+      state.dirty=false;$('saveState').dataset.i18n='current';$('saveState').textContent=t('current');
       // Decorative effects are optional; they cannot invalidate loaded settings.
       try{SparkAppearance.attachGlint();}catch{}
     }catch{
@@ -231,9 +232,12 @@ $('save').addEventListener('click',async()=>{
       if(!granted)throw new Error(t('permissionsDenied'));
     }
     await chrome.storage.local.set(snapshot);
-    await chrome.storage.local.remove(['apiKey','model','useAI']);
-    if(revision===editRevision){markSaved();message(t('savedProfiles',{n:snapshot.aiProfiles.length,mode:snapshot.aiMode}));}
-    else message(t('savedEarlierEdits'));
+    let cleanupFailed=false;
+    try{await chrome.storage.local.remove(['apiKey','model','useAI']);}catch{cleanupFailed=true;}
+    const unchanged=revision===editRevision;
+    if(unchanged)markSaved();
+    const savedMessage=unchanged?t('savedProfiles',{n:snapshot.aiProfiles.length,mode:snapshot.aiMode}):t('savedEarlierEdits');
+    message(cleanupFailed?`${savedMessage} ${t('settingsCleanupPending')}`:savedMessage,cleanupFailed);
   }catch(error){message(error.message||String(error),true);}
   finally{setPreferencesBusy(false);}
 });

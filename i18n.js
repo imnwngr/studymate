@@ -54,10 +54,10 @@
     'zh-TW':{version:`版本${versionSuffix}`,sidebarSubtitle:`設定${sidebarVersion}`,appearanceNote:'風格自動儲存。模式、語言和顏色需點選儲存。'}
   };
   const settingsLifecycleCopy={
-    en:{savedEarlierEdits:'The earlier changes were saved. Newer edits are still unsaved.',settingsLoading:'Loading settings…',settingsLoadFailed:'Settings could not be loaded. Your saved configuration is unchanged. Retry to continue.',retrySettings:'Retry loading settings'},
-    vi:{savedEarlierEdits:'Đã lưu thay đổi trước đó. Các chỉnh sửa mới vẫn chưa được lưu.',settingsLoading:'Đang tải cài đặt…',settingsLoadFailed:'Không tải được cài đặt. Cấu hình đã lưu vẫn được giữ nguyên. Hãy thử lại.',retrySettings:'Thử tải lại cài đặt'},
-    'zh-CN':{savedEarlierEdits:'先前的更改已保存，较新的编辑尚未保存。',settingsLoading:'正在加载设置…',settingsLoadFailed:'无法加载设置。已保存的配置未更改。请重试。',retrySettings:'重新加载设置'},
-    'zh-TW':{savedEarlierEdits:'先前的變更已儲存，較新的編輯尚未儲存。',settingsLoading:'正在載入設定…',settingsLoadFailed:'無法載入設定。已儲存的組態未變更。請重試。',retrySettings:'重新載入設定'}
+    en:{settingsCleanupPending:'Older configuration cleanup is pending. Your saved settings are safe; retry Save to finish.',savedEarlierEdits:'The earlier changes were saved. Newer edits are still unsaved.',settingsLoading:'Loading settings…',settingsLoadFailed:'Settings could not be loaded. Your saved configuration is unchanged. Retry to continue.',retrySettings:'Retry loading settings'},
+    vi:{settingsCleanupPending:'Chưa dọn được cấu hình cũ. Cài đặt đã lưu vẫn an toàn; nhấn Lưu để thử lại.',savedEarlierEdits:'Đã lưu thay đổi trước đó. Các chỉnh sửa mới vẫn chưa được lưu.',settingsLoading:'Đang tải cài đặt…',settingsLoadFailed:'Không tải được cài đặt. Cấu hình đã lưu vẫn được giữ nguyên. Hãy thử lại.',retrySettings:'Thử tải lại cài đặt'},
+    'zh-CN':{settingsCleanupPending:'旧配置清理尚未完成。已保存的设置仍然安全；请再次保存以重试。',savedEarlierEdits:'先前的更改已保存，较新的编辑尚未保存。',settingsLoading:'正在加载设置…',settingsLoadFailed:'无法加载设置。已保存的配置未更改。请重试。',retrySettings:'重新加载设置'},
+    'zh-TW':{settingsCleanupPending:'舊組態清理尚未完成。已儲存的設定仍然安全；請再次儲存以重試。',savedEarlierEdits:'先前的變更已儲存，較新的編輯尚未儲存。',settingsLoading:'正在載入設定…',settingsLoadFailed:'無法載入設定。已儲存的組態未變更。請重試。',retrySettings:'重新載入設定'}
   };
   const siteCopy={
     en:{siteRegistered:'Supported website — {site}',siteUnregistered:'Website not in the supported list. Scan and Solve may still work.',siteAccessUnavailable:'Page access is unavailable. Check site permissions.',siteSomeFramesUnavailable:'Some frames are inaccessible. Check site permissions.',siteScanFailed:'Scan failed in an accessible frame. See extension diagnostics.',genericSubmitUnsupported:'Submission is not available for this adapter.',genericNavigationUnsupported:'Automatic navigation is not available for this adapter.'},
