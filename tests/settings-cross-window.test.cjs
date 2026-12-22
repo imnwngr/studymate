@@ -169,3 +169,66 @@ test('new edits during permission approval do not mutate the accepted Save snaps
   assert.equal(a.node('model').value,'later-model');assert.equal(a.node('autoNext').checked,true);assert.equal(a.dirty(),true);
 });
 
+for(const [name,edit]of [
+  ['API key',p=>p.change('apiKey','dummy-revised')],
+  ['model',p=>p.change('model','dummy-revised')],
+  ['response format',p=>p.change('responseFormat','prompt_only')],
+  ['endpoint',p=>p.change('endpoint','https://api.openai.com/v2/chat/completions')],
+  ['provider',p=>p.change('provider','ollama','change')],
+  ['deletion',p=>p.click('removeProfile')]
+]){
+  test(`Test Connection invalidates a completed result after ${name} changes`,async()=>{
+    const {a}=await fixture();await a.click('testConnection');
+    assert.equal(a.connection(),a.translate('connectionConnected'));
+    await edit(a);assert.equal(a.connection(),'');assert.equal(a.node('testConnection').disabled,false);
+  });
+  test(`Test Connection ignores a late response after ${name} changes`,async()=>{
+    const {shared,a}=await fixture();const gate=shared.hold('message','A',m=>m.type==='SPARK_TEST_PROVIDER');
+    const pending=a.click('testConnection');await gate.entered;await edit(a);gate.resolve();await pending;
+    assert.equal(a.connection(),'');assert.equal(a.node('testConnection').disabled,false);
+  });
+}
+test('Test Connection sends nothing after its ordinary endpoint edit during permission approval',async()=>{
+  const {shared,a}=await fixture();const gate=shared.hold('permission','A');
+  const pending=a.click('testConnection');await gate.entered;
+  await a.change('endpoint','https://api.openai.com/v2/chat/completions');gate.resolve();await pending;
+  assert.equal(shared.operations.filter(o=>o.type==='message'&&o.payload.type==='SPARK_TEST_PROVIDER').length,0);
+  assert.equal(a.connection(),'');assert.equal(a.node('testConnection').disabled,false);
+});
+test('the old connection finally handler cannot enable a newer connection test button',async()=>{
+  const {shared,a}=await fixture();const old=shared.hold('message','A',m=>m.type==='SPARK_TEST_PROVIDER');
+  const first=a.click('testConnection');await old.entered;await a.change('model','second-test-model');
+  const current=shared.hold('message','A',m=>m.type==='SPARK_TEST_PROVIDER');
+  const second=a.click('testConnection');await current.entered;old.resolve();await first;
+  assert.equal(a.node('testConnection').disabled,true);assert.equal(a.connection(),a.translate('connectionTesting'));
+  current.resolve();await second;assert.equal(a.node('testConnection').disabled,false);assert.equal(a.connection(),a.translate('connectionConnected'));
+});
+test('a stale connection failure cannot overwrite a newer successful result',async()=>{
+  const {shared,a}=await fixture();const old=shared.hold('message','A',m=>m.type==='SPARK_TEST_PROVIDER');
+  const first=a.click('testConnection');await old.entered;await a.change('model','second-test-model');
+  await a.click('testConnection');assert.equal(a.connection(),a.translate('connectionConnected'));
+  old.reject(Error('ordinary simulated transport failure'));await first;
+  assert.equal(a.connection(),a.translate('connectionConnected'));assert.equal(a.node('testConnection').disabled,false);
+});
+test('unrelated appearance edits do not invalidate an unchanged pending connection test',async()=>{
+  const {shared,a}=await fixture();const gate=shared.hold('message','A',m=>m.type==='SPARK_TEST_PROVIDER');
+  const pending=a.click('testConnection');await gate.entered;await a.change('uiTheme','light','change');
+  a.color('#aabbcc',30);await a.change('autoNext',true,'change');gate.resolve();await pending;
+  assert.equal(a.connection(),a.translate('connectionConnected'));assert.equal(a.node('testConnection').disabled,false);
+});
+for(const language of ['en','vi','zh-CN','zh-TW']){
+  test(`connection success and generic failure are localized in ${language} without raw error text`,async()=>{
+    const initial=initialSettings();initial.uiLanguage=language;
+    const {a}=await fixture(initial);await a.click('testConnection');assert.equal(a.connection(),a.translate('connectionConnected'));
+    a.messageResult({ok:false,error:'ordinary fake provider failure dummy-p1'});await a.click('testConnection');
+    assert.equal(a.connection(),a.translate('connectionFailed'));assert.equal(a.connection().includes('dummy-p1'),false);
+    a.permissionResult(false);await a.click('testConnection');assert.notEqual(a.connection(),a.translate('connectionConnected'));
+    assert.equal(a.node('testConnection').disabled,false);
+  });
+}
+test('external replacement of a clean edited provider invalidates its old connection result',async()=>{
+  const {shared,a,b}=await fixture();await b.click('testConnection');
+  await a.change('model','remote-model');await save(a);await shared.flushEvents();
+  assert.equal(b.node('model').value,'remote-model');assert.equal(b.connection(),'');
+});
+
