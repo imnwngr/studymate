@@ -63,3 +63,22 @@ test('repeated Retry clicks do not overlap initialization or install extra liste
 test('Save and Reset are disabled in initial HTML before scripts run',()=>{
   const html=fs.readFileSync('options.html','utf8');for(const id of ['save','resetAppearance'])assert.match(html,new RegExp(`<button[^>]*id="${id}"[^>]*disabled|<button[^>]*disabled[^>]*id="${id}"`));assert.match(html,/<div[^>]*id="settingsContent"[^>]*inert/);
 });
+for(const [field,value,event] of [['uiTheme','system','change'],['uiLanguage','vi','change'],['apiKey','new-dummy-key','input']])test(`edits to ${field} while saving remain unsaved and keep the original write snapshot`,async()=>{
+  const gate=deferred(),writing=deferred();const s=setup({persist:()=>{writing.resolve();return gate.promise;}});await s.ready();await s.change('uiTheme','light','change');const saving=s.click('save');await writing.promise;
+  await s.change(field,value,event);gate.resolve();await saving;
+  assert.equal(s.stored.uiTheme,'light');assert.equal(s.stored.uiLanguage,'en');assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-key');assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.nodes.get('saveDot').classList.contains('is-dirty'),true);assert.doesNotMatch(s.nodes.get('message').textContent,/^Saved \d|^Đã lưu \d/);assert.equal(s.nodes.get('save').disabled,false);
+});
+test('provider edits during permission request cannot change the validated Save snapshot',async()=>{
+  const permission=deferred();const s=setup({request:()=>permission.promise});await s.ready();await s.change('profileName','Saved profile');const saving=s.click('save');assert.equal(s.permissionCalls.length,1);
+  await s.change('provider','groq','change');await s.change('model','new-model');await s.change('apiKey','new-dummy-key');s.mode('offline');permission.resolve(true);await saving;
+  assert.equal(s.stored.aiProfiles[0].provider,'openai');assert.equal(s.stored.aiProfiles[0].endpoint,'https://api.openai.com/v1/chat/completions');assert.equal(s.stored.aiProfiles[0].name,'Saved profile');assert.equal(s.stored.aiMode,'single');assert.equal(vm.runInContext('state.profiles[0].provider',s.context),'groq');assert.equal(vm.runInContext('state.dirty',s.context),true);assert.deepEqual(Array.from(s.permissionCalls[0].origins),['https://api.openai.com/*']);
+});
+test('failed writes keep edits dirty and never remove legacy data; a later Save recovers',async()=>{
+  let fail=true;const s=setup({persist:async()=>{if(fail)throw Error('write failed');}});await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.equal(s.removals.length,0);assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.nodes.get('save').disabled,false);fail=false;await s.click('save');assert.equal(vm.runInContext('state.dirty',s.context),false);assert.equal(s.stored.uiTheme,'light');
+});
+test('double Save clicks use one write and no intervening Reset',async()=>{
+  const gate=deferred(),writing=deferred();let resets=0;const s=setup({persist:()=>{writing.resolve();return gate.promise;},reset:async()=>{resets++;return {ok:true};}});await s.ready();const saving=s.click('save');await writing.promise;await s.click('save');await s.click('resetAppearance');assert.equal(s.writes.length,1);assert.equal(resets,0);gate.resolve();await saving;assert.equal(vm.runInContext('state.dirty',s.context),false);
+});
+test('normalization keeps the nullish wallpaper fallback and does not write during loading',async()=>{
+  const s=setup({initial:{aiProfiles:[],aiMode:'offline',uiBackdropStrength:null}});await s.ready();assert.equal(vm.runInContext('state.uiBackdropStrength',s.context),65);assert.equal(s.writes.length,0);
+});
