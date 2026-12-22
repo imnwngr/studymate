@@ -17,23 +17,28 @@
       const core=document.createElement('span');core.className='swatch-core';core.style.setProperty('--swatch-color',p.color);core.setAttribute('aria-hidden','true');btn.append(core);
       btn.addEventListener('click',()=>set(p.color,strength,true));presetRoot.append(btn);
     }
+    function renderLabels(){
+      const match=A.PRESETS.find(p=>p.color===color);
+      selectedName.textContent=match?name(match.id):SparkI18n.t('colorCustom');
+      for(const el of presetRoot.children){
+        const label=name(el.dataset.preset);el.setAttribute('aria-label',label);el.title=label;
+      }
+      wheel.setAttribute('aria-label',SparkI18n.t('colorWheel'));
+    }
     function render(){
       A.apply(color,strength);
       hex.value=color;hex.removeAttribute('aria-invalid');native.value=color;
       sample.style.backgroundColor=color;
-      const match=A.PRESETS.find(p=>p.color===color);
-      selectedName.textContent=match?name(match.id):SparkI18n.t('colorCustom');
       for(const el of presetRoot.children){
         const active=el.dataset.color===color;el.classList.toggle('is-selected',active);el.setAttribute('aria-pressed',String(active));
-        const label=name(el.dataset.preset);el.setAttribute('aria-label',label);el.title=label;
       }
       const hue=A.hueFromHex(color),roundedHue=Math.round(hue)%360;
       wheel.setAttribute('aria-valuenow',String(roundedHue));
       wheel.setAttribute('aria-valuetext',`${roundedHue}°`);
-      wheel.setAttribute('aria-label',SparkI18n.t('colorWheel'));
       knob.style.transform=`rotate(${hue}deg) translateY(-${wheel.clientWidth<150?63:73}px)`;
       wheelCenter.style.backgroundColor=color;
       strengthInput.value=String(strength);strengthValue.textContent=`${strength}%`;
+      renderLabels();
     }
     function set(nextColor,nextStrength,notify=false){
       color=A.normalizeColor(nextColor);strength=A.normalizeStrength(nextStrength);render();
@@ -62,7 +67,8 @@
     native.addEventListener('input',()=>set(native.value,strength,true));
     strengthInput.addEventListener('input',()=>set(color,strengthInput.value,true));
     $('resetColor').addEventListener('click',()=>set(A.DEFAULT_COLOR,A.DEFAULT_STRENGTH,true));
-    document.addEventListener('spark-language-changed',render);
+    // Language refreshes should not interrupt an in-progress color edit.
+    document.addEventListener('spark-language-changed',renderLabels);
     render();
     return {set,get:()=>({color,strength}),render};
   }

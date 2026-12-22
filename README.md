@@ -60,6 +60,10 @@ QTI XML / JSON-wrapped XML is parsed with bounds, without executing scripts. Pag
 
 Select a style in **Settings**; it saves automatically. Light, dark and system themes are available. Interface languages: English, Vietnamese, Simplified Chinese and Traditional Chinese. Appearance does not change solver capabilities.
 
+**Multiple Settings windows:** Save updates only edited groups. Other windows' provider profiles, keys and unrelated preferences are preserved. Conflicting edits are not saved; **Reload conflicting settings** asks before discarding only those groups and keeps other unsaved changes. A failed appearance Reset remains flagged until a full Reset succeeds.
+
+Save and Reset transactions accepted by the background worker can finish after the initiating Settings window closes normally. If safe coordination is unavailable, manual writes are blocked. Browser shutdown, extension reload or worker termination during a transaction is not guaranteed: reopen Settings and check the saved values. Visual-style-only autosave remains independent and uses the last completed write across windows.
+
 <a id="inspector"></a>
 ## Observe with Inspector
 

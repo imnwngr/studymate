@@ -1,4 +1,4 @@
-importScripts('solver.js', 'providers.js', 'video-transport.js', 'video-gemini.js', 'text-writing-ai.js');
+importScripts('solver.js', 'providers.js', 'video-transport.js', 'video-gemini.js', 'text-writing-ai.js', 'settings-writer.js');
 'use strict';
 
 const MAX_QUESTIONS = 100;
@@ -79,10 +79,25 @@ async function runSolver(payload) {
   return compared;
 }
 
+function isOptionsSender(sender){
+  if(sender?.id!==chrome.runtime.id)return false;
+  const page=chrome.runtime.getURL('options.html');
+  return ['', '#appearance', '#wallpaperStudio', '#general', '#providers', '#privacy'].some(fragment=>sender.url===page+fragment);
+}
+
 let activeVideoOperation=null;
 chrome.runtime.onMessage.addListener((msg,sender,sendResponse)=>{
+  if(msg?.type==='SPARK_SETTINGS_COMMIT') {
+    if(!isOptionsSender(sender))return false;
+    // The worker, not the initiating window, owns the accepted transaction.
+    // Returning true keeps this asynchronous response channel open normally;
+    // browser/process termination is not a durable transaction guarantee.
+    const respond=result=>{try{sendResponse(result);}catch{/* The Settings window may have closed. */}};
+    StudyMateSettingsWriter.commit(msg).then(respond,()=>respond({ok:false,error:'storage',groups:[]}));
+    return true;
+  }
   if(msg?.type==='SPARK_TEST_PROVIDER') {
-    if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL('options.html'))return false;
+    if(!isOptionsSender(sender))return false;
     const payload={title:'Connection test',questions:[{id:'test',kind:'text',context:'Say hello.',options:[]}]};
     solveWithProfile(payload,msg.profile).then(()=>sendResponse({ok:true}),error=>sendResponse({ok:false,error:errMessage(error)}));
     return true;
