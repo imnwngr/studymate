@@ -7,7 +7,8 @@
   const cacheKey='spark.visual-style';
   let selected=STYLES[0], writes=Promise.resolve(),pendingWrites=0;
   let selectionRevision=0,refreshRevision=0,themeRevision=0;
-  let resetFailed=false;
+  let resetFailed=false,themeOwned=false,themeRefreshRevision=0;
+  let persistedStyle=STYLES[0];
   const modeKey='spark.appearance-mode';
   const MODES=Object.freeze(['light','dark','system']);
   const mode=value=>MODES.includes(value)?value:'system';
@@ -23,15 +24,30 @@
     const refresh=++refreshRevision;
     try{
       const stored=await chrome.storage.local.get(['uiVisualStyle']);
-      if(revision===selectionRevision&&refresh===refreshRevision&&!pendingWrites)apply(stored.uiVisualStyle);
-    }catch{} // Keep the preview if authoritative storage is temporarily unavailable.
+      if(revision===selectionRevision&&refresh===refreshRevision&&!pendingWrites){persistedStyle=normalize(stored.uiVisualStyle);apply(persistedStyle);}
+    }catch{
+      if(revision===selectionRevision&&refresh===refreshRevision&&!pendingWrites)apply(persistedStyle);
+    } // A failed read must not cache an unsuccessful preview as a saved choice.
+  }
+  async function refreshTheme(){
+    const refresh=++themeRefreshRevision,revision=themeRevision,previous=root.dataset.theme;
+    try{
+      const stored=await chrome.storage.local.get(['uiTheme']);
+      if(refresh!==themeRefreshRevision)return;
+      cacheMode(stored.uiTheme);
+      if(!themeOwned&&revision===themeRevision&&root.dataset.theme===previous)root.dataset.theme=mode(stored.uiTheme);
+    }catch{}
   }
   function persist(patch,kind='style'){
     const revision=++selectionRevision;
     announce(resetFailed?'appearanceResetFailed':'');
     pendingWrites++;
     // Every appearance selection, including reset, shares this ordered queue.
-    writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set(patch)).finally(()=>{pendingWrites--;});
+    writes=writes.catch(()=>{}).then(async()=>{
+      await chrome.storage.local.set(patch);
+      persistedStyle=normalize(patch.uiVisualStyle);
+      if(Object.hasOwn(patch,'uiTheme')){themeRefreshRevision++;cacheMode(patch.uiTheme);}
+    }).finally(()=>{pendingWrites--;});
     async function finish(ok){
       // Every caller receives its own outcome, even after another selection.
       if(kind==='reset')resetFailed=!ok;
@@ -48,20 +64,21 @@
     return persist({uiVisualStyle:apply(value)});
   }
   async function reset(){
-    themeRevision++;
+    themeRevision++;themeRefreshRevision++;
     apply(STYLES[0]);
     return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65},'reset');
   }
-  function markThemePreview(){themeRevision++;}
+  function markThemePreview(){themeRevision++;themeOwned=true;}
   function clearResetFailure(){if(resetFailed){resetFailed=false;announce('');}}
   try{apply(localStorage.getItem(cacheKey));root.dataset.theme=mode(localStorage.getItem(modeKey));}catch{apply(STYLES[0]);}
-  const initialTheme=root.dataset.theme,initialThemeRevision=themeRevision;
+  persistedStyle=selected;
+  const initialTheme=root.dataset.theme,initialThemeRevision=themeRevision,initialThemeRefresh=themeRefreshRevision;
   const ready=(async()=>{
     const revision=selectionRevision,refresh=++refreshRevision;
     try{
       const stored=await chrome.storage.local.get(['uiVisualStyle','uiTheme']);
-      if(revision===selectionRevision&&refresh===refreshRevision)apply(stored.uiVisualStyle);
-      if(themeRevision===initialThemeRevision&&root.dataset.theme===initialTheme){root.dataset.theme=mode(stored.uiTheme);cacheMode(stored.uiTheme);}
+      if(revision===selectionRevision&&refresh===refreshRevision){persistedStyle=normalize(stored.uiVisualStyle);apply(persistedStyle);}
+      if(themeRefreshRevision===initialThemeRefresh&&themeRevision===initialThemeRevision&&root.dataset.theme===initialTheme){root.dataset.theme=mode(stored.uiTheme);cacheMode(stored.uiTheme);}
     }catch{}
   })();
   document.addEventListener('DOMContentLoaded',()=>{
@@ -72,9 +89,11 @@
   });
   chrome.storage.onChanged?.addListener((changes,area)=>{
     if(area!=='local')return;
-    if(changes.uiTheme)cacheMode(changes.uiTheme.newValue);
-    // Read current storage, since an event may arrive after a newer write.
-    if(changes.uiVisualStyle&&!pendingWrites)return refreshStyle();
+    // Events can arrive late; retrieve authoritative values, never cache their payload.
+    const refreshes=[];
+    if(changes.uiTheme)refreshes.push(refreshTheme());
+    if(changes.uiVisualStyle&&!pendingWrites)refreshes.push(refreshStyle());
+    return Promise.all(refreshes);
   });
   globalThis.SparkVisualStyle={STYLES,normalize,apply,save,reset,ready,markThemePreview,clearResetFailure};
 })();

@@ -2,14 +2,15 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('visual-style.js','utf8');
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
-function harness({stored={},read,write,cachedMode,shared}={}){
+function harness({stored={},read,write,cachedMode,shared,settingsState}={}){
   const data=shared||{uiVisualStyle:'liquid-glass',uiTheme:'dark',aiProfiles:[{id:'dummy-profile'}],...stored},events={},listeners=[],cache=new Map(),status={textContent:''},root={dataset:{}};
   if(cachedMode)cache.set('spark.appearance-mode',cachedMode);
+  if(settingsState)root.dataset.settingsState=settingsState;
   let reads=0;
   const radios=['liquid-glass','editorial-studio','signal-instrument','paper-atelier'].map(value=>({value,checked:false,addEventListener:(name,f)=>events[value]=f}));
   const ctx=vm.createContext({document:{documentElement:root,querySelectorAll:()=>radios,getElementById:()=>status,addEventListener:(name,f)=>events[name]=f},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},chrome:{storage:{local:{get:async keys=>{const n=reads++;if(read)return read(keys,n,data);return Object.fromEntries(keys.map(k=>[k,data[k]]));},set:async patch=>{if(write)await write(patch);Object.assign(data,patch);}},onChanged:{addListener:f=>listeners.push(f)}}},SparkI18n:{t:k=>k}});
   vm.runInContext(source,ctx);
-  return {api:ctx.SparkVisualStyle,data,events,cache,status,root,radios,emit:(value)=>listeners[0]({uiVisualStyle:{newValue:value}},'local')};
+  return {api:ctx.SparkVisualStyle,data,events,cache,status,root,radios,emit:(value)=>listeners[0]({uiVisualStyle:{newValue:value}},'local'),emitTheme:value=>listeners[0]({uiTheme:{newValue:value}},'local')};
 }
 test('late initialization cannot replace a user style selection or its cache',async()=>{
   const initial=deferred();const s=harness({read:(keys,n,data)=>n===0?initial.promise:{uiVisualStyle:data.uiVisualStyle}});
@@ -105,4 +106,24 @@ test('successful reset is not misreported when the following style write fails',
   const s=harness({write:patch=>{if(patch.uiVisualStyle==='paper-atelier')throw Error('synthetic style failure');}});await s.api.ready;
   assert.equal((await s.api.reset()).ok,true);assert.equal((await s.api.save('paper-atelier')).ok,false);
   assert.equal(s.data.uiTheme,'system');assert.equal(s.root.dataset.visualStyle,'liquid-glass');assert.equal(s.status.textContent,'styleSaveFailed');
+});
+
+
+test('failed style write and failed recovery read restore the last known saved style and cache',async()=>{
+  let failed=false;const s=harness({stored:{uiVisualStyle:'editorial-studio'},read:(keys,n,data)=>{if(failed)throw Error('synthetic read failure');return Object.fromEntries(keys.map(k=>[k,data[k]]));},write:()=>{failed=true;throw Error('synthetic write failure');}});await s.api.ready;
+  assert.equal((await s.api.save('paper-atelier')).ok,false);assert.equal(s.data.uiVisualStyle,'editorial-studio');assert.equal(s.root.dataset.visualStyle,'editorial-studio');assert.equal(s.cache.get('spark.visual-style'),'editorial-studio');assert.equal(s.radios.find(r=>r.checked).value,'editorial-studio');assert.equal(s.status.textContent,'styleSaveFailed');
+});
+test('a delayed theme event refreshes saved cache without replacing a manual preview',async()=>{
+  const s=harness();await s.api.ready;s.api.markThemePreview();s.root.dataset.theme='light';s.data.uiTheme='system';await s.emitTheme('dark');
+  assert.equal(s.cache.get('spark.appearance-mode'),'system');assert.equal(s.root.dataset.theme,'light');
+});
+test('a theme event before bootstrap wins over the stale initial theme read',async()=>{
+  const initial=deferred();const s=harness({cachedMode:'light',read:(keys,n,data)=>n===0?initial.promise:Object.fromEntries(keys.map(k=>[k,data[k]]))});
+  s.data.uiTheme='system';await s.emitTheme('system');initial.resolve({uiVisualStyle:'liquid-glass',uiTheme:'dark'});await s.api.ready;
+  assert.equal(s.cache.get('spark.appearance-mode'),'system');assert.equal(s.root.dataset.theme,'system');
+});
+test('older theme refresh cannot replace cache after a newer response',async()=>{
+  const older=deferred();const s=harness({read:(keys,n,data)=>n===1?older.promise:Object.fromEntries(keys.map(k=>[k,data[k]]))});await s.api.ready;
+  const first=s.emitTheme('light');s.data.uiTheme='system';await s.emitTheme('system');older.resolve({uiTheme:'light'});await first;
+  assert.equal(s.cache.get('spark.appearance-mode'),'system');assert.equal(s.root.dataset.theme,'system');
 });
