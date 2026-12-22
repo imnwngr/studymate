@@ -6,7 +6,7 @@
   const root=document.documentElement;
   const cacheKey='spark.visual-style';
   let selected=STYLES[0], writes=Promise.resolve(),pendingWrites=0;
-  let selectionRevision=0,refreshRevision=0;
+  let selectionRevision=0,refreshRevision=0,themeRevision=0;
   const modeKey='spark.appearance-mode';
   const MODES=Object.freeze(['light','dark','system']);
   const mode=value=>MODES.includes(value)?value:'system';
@@ -43,17 +43,18 @@
     return persist({uiVisualStyle:apply(value)});
   }
   async function reset(){
+    themeRevision++;
     apply(STYLES[0]);
     return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65});
   }
   try{apply(localStorage.getItem(cacheKey));root.dataset.theme=mode(localStorage.getItem(modeKey));}catch{apply(STYLES[0]);}
-  const initialTheme=root.dataset.theme;
+  const initialTheme=root.dataset.theme,initialThemeRevision=themeRevision;
   const ready=(async()=>{
     const revision=selectionRevision,refresh=++refreshRevision;
     try{
       const stored=await chrome.storage.local.get(['uiVisualStyle','uiTheme']);
       if(revision===selectionRevision&&refresh===refreshRevision)apply(stored.uiVisualStyle);
-      if(revision===selectionRevision&&root.dataset.theme===initialTheme){root.dataset.theme=mode(stored.uiTheme);cacheMode(stored.uiTheme);}
+      if(themeRevision===initialThemeRevision&&root.dataset.theme===initialTheme){root.dataset.theme=mode(stored.uiTheme);cacheMode(stored.uiTheme);}
     }catch{}
   })();
   document.addEventListener('DOMContentLoaded',()=>{

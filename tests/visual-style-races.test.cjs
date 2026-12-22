@@ -2,8 +2,9 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('visual-style.js','utf8');
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
-function harness({stored={},read,write}={}){
+function harness({stored={},read,write,cachedMode}={}){
   const data={uiVisualStyle:'liquid-glass',uiTheme:'dark',aiProfiles:[{id:'dummy-profile'}],...stored},events={},listeners=[],cache=new Map(),status={textContent:''},root={dataset:{}};
+  if(cachedMode)cache.set('spark.appearance-mode',cachedMode);
   let reads=0;
   const radios=['liquid-glass','editorial-studio','signal-instrument','paper-atelier'].map(value=>({value,checked:false,addEventListener:(name,f)=>events[value]=f}));
   const ctx=vm.createContext({document:{documentElement:root,querySelectorAll:()=>radios,getElementById:()=>status,addEventListener:(name,f)=>events[name]=f},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},chrome:{storage:{local:{get:async keys=>{const n=reads++;if(read)return read(keys,n,data);return Object.fromEntries(keys.map(k=>[k,data[k]]));},set:async patch=>{if(write)await write(patch);Object.assign(data,patch);}},onChanged:{addListener:f=>listeners.push(f)}}},SparkI18n:{t:k=>k}});
@@ -55,4 +56,18 @@ test('a storage refresh finishing after a new selection cannot overwrite it',asy
 test('read failures do not poison later saves or overwrite unrelated settings',async()=>{
   const s=harness({read:(keys,n,data)=>{if(n===0)throw Error('synthetic read failure');return {uiVisualStyle:data.uiVisualStyle};}});await s.api.ready;await s.api.save('paper-atelier');
   assert.equal(s.root.dataset.visualStyle,'paper-atelier');assert.equal(s.data.aiProfiles[0].id,'dummy-profile');assert.equal(s.status.textContent,'styleSaved');
+});
+
+test('an early style choice does not suppress independent stored theme restoration',async()=>{
+  const initial=deferred();const s=harness({cachedMode:'light',read:(keys,n,data)=>n===0?initial.promise:{uiVisualStyle:data.uiVisualStyle}});
+  const saving=s.api.save('paper-atelier');initial.resolve({uiVisualStyle:'editorial-studio',uiTheme:'dark'});await s.api.ready;await saving;
+  assert.equal(s.root.dataset.theme,'dark');assert.equal(s.cache.get('spark.appearance-mode'),'dark');assert.equal(s.root.dataset.visualStyle,'paper-atelier');
+});
+test('an explicit theme reset or change wins over a delayed bootstrap theme',async()=>{
+  for(const reset of [true,false]){
+    const initial=deferred();const s=harness({cachedMode:'system',read:(keys,n,data)=>n===0?initial.promise:{uiVisualStyle:data.uiVisualStyle}});
+    const saving=reset?s.api.reset():Promise.resolve();s.root.dataset.theme=reset?'system':'light';
+    initial.resolve({uiVisualStyle:'editorial-studio',uiTheme:'dark'});await s.api.ready;await saving;
+    assert.equal(s.root.dataset.theme,reset?'system':'light');assert.notEqual(s.cache.get('spark.appearance-mode'),'dark');
+  }
 });
