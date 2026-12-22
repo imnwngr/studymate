@@ -325,3 +325,18 @@ body.popup{width:388px;min-width:388px;max-width:none;max-height:610px;min-heigh
 .popup .action-extras>.button{min-width:0;min-height:42px;font-size:11px}
 .popup .action-extras .button-subtle{background:var(--surface-muted)}
 .popup .action-extras .button-submit{background:var(--surface-raised)}
+
+/* Connections inherit the active theme's surfaces, focus ring and typography. */
+#providers .profile-pane,#providers .editor-pane{min-width:0}
+#providers .profile-list{grid-template-columns:minmax(0,1fr)}
+#providers .model-choices{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#providers .model-choices:empty,#providers #connectionStatus:empty{display:none}
+#providers .model-choice{min-height:34px;max-width:100%;padding:6px 10px;font:inherit;font-size:12px;overflow-wrap:anywhere;white-space:normal}
+#providers .model-choice[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+#providers .model-choice[aria-pressed="true"]::before{content:"✓"}
+#providers .connection-test{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin:18px 0;padding:14px;background:var(--surface-muted);border:1px solid var(--border);border-radius:var(--radius-sm)}
+#providers .connection-test .field-help{flex:1 1 160px;margin:0}
+#providers #connectionStatus{flex:1 0 100%;margin:0;font-weight:650;font-size:13px;overflow-wrap:anywhere}
+#providers .add-provider-controls select{min-width:0}
+#providers .editor-head{flex-wrap:wrap}
+@media(max-width:480px){#providers .connection-test .button{width:100%}#providers .model-choice{min-height:44px}}

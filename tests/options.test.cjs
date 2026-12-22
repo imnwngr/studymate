@@ -202,3 +202,25 @@ test('conflict messages and discard confirmation name only static group labels i
 test('preference Save and Reset dispatch only their participating groups without API profiles',async()=>{
   const s=setup();await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.deepEqual(s.messages[0].expected,{uiTheme:'dark'});assert.deepEqual(s.messages[0].snapshot,{uiTheme:'light'});await s.click('resetAppearance');const reset=s.messages[1];assert.deepEqual(Object.keys(reset.expected).sort(),['uiBackdropColor','uiBackdropStrength','uiTheme']);assert.deepEqual(Object.keys(reset.snapshot).sort(),['uiBackdropColor','uiBackdropStrength','uiTheme']);assert.doesNotMatch(JSON.stringify(s.messages),/dummy-key|aiProfiles/);assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-key');
 });
+
+test('model buttons follow provider, allow manual overrides and invalidate old test results',async()=>{
+  const s=setup();await s.ready();
+  const choices=s.nodes.get('modelChoices');
+  assert.deepEqual(choices.children.map(b=>b.value),['gpt-5.4-mini','gpt-5.4']);
+  await s.click('testConnection');
+  choices.children[1].listeners.click();
+  assert.equal(s.nodes.get('model').value,'gpt-5.4');
+  assert.equal(s.nodes.get('connectionStatus').textContent,'');
+  await s.change('model','manual-model');
+  assert.ok(choices.children.every(b=>b['aria-pressed']==='false'));
+  await s.change('provider','deepseek','change');
+  assert.deepEqual(choices.children.map(b=>b.value),['deepseek-flash','deepseek-v4-pro']);
+  await s.change('provider','custom','change');
+  assert.equal(choices.children.length,0);
+});
+test('a rate limit uses a translated message without showing provider output',async()=>{
+  const s=setup({send:async()=>({ok:false,code:'limited',error:'dummy-sensitive'})});
+  await s.ready();await s.change('uiLanguage','vi','change');await s.click('testConnection');
+  assert.match(s.nodes.get('connectionStatus').textContent,/hạn mức/);
+  assert.doesNotMatch(s.nodes.get('connectionStatus').textContent,/dummy-sensitive/);
+});

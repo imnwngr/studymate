@@ -79,9 +79,40 @@ function acceptCommit(result,request,revisions){
 }
 function editing(){return state.profiles.find(p=>p.id===state.editingId);}
 function currentMode(){return document.querySelector('input[name="aiMode"]:checked')?.value||'offline';}
+function providerLabel(id){
+  return id==='custom'?t('customProvider'):P.PRESETS[id]?.label||t('customProvider');
+}
+function localizeProviders(){
+  for(const select of [$('provider'),$('newProvider')]){
+    for(const option of select.children)option.textContent=providerLabel(option.value);
+  }
+  renderChoices();
+}
+function highlightModel(){
+  for(const button of $('modelChoices').children){
+    button.setAttribute('aria-pressed',String(button.value===editing()?.model));
+  }
+}
+function renderChoices(){
+  const profile=editing(),choices=$('modelChoices');
+  choices.replaceChildren();
+  if(!profile)return;
+  $('modelTips').textContent=t(profile.provider==='custom'?'customTip':profile.provider==='ollama'?'localTip':'modelTips');
+  for(const id of P.modelChoices(profile.provider)){
+    const button=document.createElement('button');
+    button.type='button';button.className='button model-choice';button.value=id;button.textContent=id;
+    button.addEventListener('click',()=>{
+      if(disposed||initialization!=='ready'||editing()!==profile||profile.model===id)return;
+      profile.model=id;$('model').value=id;
+      highlightModel();invalidateChangedConnection();renderLists();markDirty();
+    });
+    choices.append(button);
+  }
+  highlightModel();
+}
 function populateProviders(select){
   for(const [value,preset] of Object.entries(P.PRESETS)){
-    const o=document.createElement('option');o.value=value;o.textContent=preset.label;select.append(o);
+    const o=document.createElement('option');o.value=value;o.textContent=providerLabel(value);select.append(o);
   }
 }
 function renderMode(){
@@ -108,9 +139,10 @@ function renderLists(){
     const info=document.createElement('span');info.className='profile-info';
     const name=document.createElement('span');name.className='profile-name';name.textContent=p.name||t('unnamed');
     const meta=document.createElement('span');meta.className='profile-meta';
-    const provider=P.PRESETS[p.provider]?.label||'Custom';
+    const provider=providerLabel(p.provider);
     meta.textContent=provider+(p.enabled?' · '+t('compareOn'):' · '+t('compareOff'));
-    info.append(name,meta);
+    const model=document.createElement('span');model.className='profile-meta';model.textContent=p.model;
+    info.append(name,model,meta);
     button.append(avatar,info);
     if(p.id===state.activeProfileId){const tag=document.createElement('span');tag.className='profile-selection';tag.textContent=t('primary');button.append(tag);}
     button.addEventListener('click',()=>{if(disposed||initialization!=='ready')return;state.editingId=p.id;renderLists();renderEditor();});
@@ -129,7 +161,7 @@ function setKeyVisibility(visible){
   $('toggleKey').textContent=label;$('toggleKey').setAttribute('aria-label',label+' API key');
 }
 function renderEditor(previous){
-  const p=editing();invalidateChangedConnection();$('profileEditor').hidden=!p;
+  const p=editing();renderChoices();invalidateChangedConnection();$('profileEditor').hidden=!p;
   if(!p)return;
   const changed=field=>!previous||previous.id!==p.id||previous[field]!==p[field];
   for(const [control,field] of [['profileName','name'],['provider','provider'],['endpoint','endpoint'],['model','model'],['apiKey','apiKey'],['responseFormat','responseFormat']]){
@@ -170,7 +202,7 @@ function applyGroup(snapshot,group){
   }
   for(const key of groupKeys[group])state[key]=snapshot[key];
   if(group==='language'){
-    I.setLanguage(state.uiLanguage);$('uiLanguage').value=state.uiLanguage;
+    I.setLanguage(state.uiLanguage);localizeProviders();$('uiLanguage').value=state.uiLanguage;
     renderLists();setKeyVisibility($('apiKey').type==='text');
     document.dispatchEvent(new Event('spark-language-changed'));
   }
@@ -297,7 +329,7 @@ $('reloadSettings').addEventListener('click',async()=>{
   }catch{if(!disposed)message(t('settingsReloadFailed'),true);}
   finally{if(!disposed)await setPreferencesBusy(false);}
 });
-$('uiLanguage').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);renderLists();setKeyVisibility($('apiKey').type==='text');document.dispatchEvent(new Event('spark-language-changed'));markDirty('language');});
+$('uiLanguage').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);localizeProviders();renderLists();setKeyVisibility($('apiKey').type==='text');document.dispatchEvent(new Event('spark-language-changed'));markDirty('language');});
 $('uiTheme').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);SparkVisualStyle.markThemePreview?.();markDirty('theme');});
 $('autoNext').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.autoNext=$('autoNext').checked;markDirty('automation');});
 $('activeProfile').addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.activeProfileId=$('activeProfile').value;renderLists();markDirty();});
@@ -337,7 +369,8 @@ for(const name of attrs){
       }
     }
     p[field]=value;invalidateChangedConnection();
-    if(name==='profileName')renderLists();
+    if(name==='model')highlightModel();
+    if(name==='profileName'||name==='model')renderLists();
     markDirty();
   });
 }
@@ -353,13 +386,21 @@ $('testConnection').addEventListener('click',async()=>{
   const current=()=>!disposed&&revision===connectionRevision&&connectionProfile===connectionKey(editing());
   button.disabled=true;status.textContent=t('connectionTesting');
   try {
-    const profile=P.validateProfile(editing());
+    const draft=editing();
+    if(!draft?.model.trim()){status.textContent=t('modelNeeded');return;}
+    let server;
+    try{server=P.validateEndpoint(draft.endpoint);}catch{status.textContent=t('badServer');return;}
+    if(!draft.apiKey.trim()&&draft.provider!=='ollama'&&!['localhost','127.0.0.1'].includes(server.hostname)){
+      status.textContent=t('keyNeeded');return;
+    }
+    const profile=P.validateProfile(draft);
     // Request permission from the user click, and test only this detached profile.
     const granted=await chrome.permissions.request({origins:[P.originPattern(profile.endpoint)]});
     if(!current())return;
     if(!granted){status.textContent=t('permissionsDenied');return;}
     const result=await chrome.runtime.sendMessage({type:'SPARK_TEST_PROVIDER',profile});
-    if(current())status.textContent=t(result?.ok?'connectionConnected':'connectionFailed');
+    const codes=['authFailed','notFound','limited','timedOut','offlineServer'];
+    if(current())status.textContent=t(result?.ok?'connectionConnected':codes.includes(result?.code)?result.code:'connectionFailed');
   }catch{if(current())status.textContent=t('connectionFailed');}
   finally{if(current()){connectionPending=false;button.disabled=false;}}
 });
