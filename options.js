@@ -68,7 +68,10 @@ function acceptCommit(result,request,revisions){
   for(const group of result.writtenGroups||[]){
     if(!Object.hasOwn(groupKeys,group))continue;
     copyGroup(baseline,request.snapshot,group);
-    if(groupRevisions[group]===revisions[group]){dirtyGroups.delete(group);conflictGroups.delete(group);}
+    if(groupRevisions[group]===revisions[group]){
+      if(group==='providers'&&state.profiles.some((p,i)=>JSON.stringify(p)!==JSON.stringify(baseline.aiProfiles[i])))applyGroup(baseline,group);
+      dirtyGroups.delete(group);conflictGroups.delete(group);
+    }
   }
   if(result.migrated||(result.writtenGroups||[]).includes('providers')){legacyMigrationPending=false;expectedModern=true;}
   if(request.cleanupLegacy||result.migrated||(result.writtenGroups||[]).includes('providers'))cleanupPending=!!result.cleanupFailed;
@@ -325,13 +328,13 @@ for(const name of attrs){
     const field=name==='profileName'?'name':name;
     const value=name==='enabled'?$('enabled').checked:$(name).value;
     if(name==='endpoint' && p.apiKey){
-      try {
-        const from=new URL(p.endpoint),to=new URL(value);
-        if(from.origin!==to.origin){
-          p.apiKey='';$('apiKey').value='';
-          message(t('serverChanged'));
-        }
-      }catch{}
+      // A blank or incomplete URL also ends the old credential's association.
+      let sameOrigin=false;
+      try{sameOrigin=new URL(p.endpoint).origin===new URL(value).origin;}catch{}
+      if(!sameOrigin){
+        p.apiKey='';$('apiKey').value='';setKeyVisibility(false);
+        message(t('serverChanged'));
+      }
     }
     p[field]=value;invalidateChangedConnection();
     if(name==='profileName')renderLists();
