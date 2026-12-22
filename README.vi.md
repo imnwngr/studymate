@@ -60,6 +60,10 @@ QTI XML / XML bọc JSON được phân tích có giới hạn, không thực th
 
 Chọn phong cách trong **Cài đặt**, tự lưu. Có theme sáng, tối, theo hệ thống. Ngôn ngữ UI: Anh, Việt, Trung giản thể, Trung phồn thể. Giao diện không thay đổi khả năng giải.
 
+**Nhiều cửa sổ Cài đặt:** Lưu chỉ cập nhật các nhóm đã chỉnh sửa, giữ nguyên profile, API key và tùy chọn không liên quan từ cửa sổ khác. Khi có xung đột, thay đổi chưa được lưu; **Tải lại phần xung đột** yêu cầu xác nhận trước khi bỏ chỉnh sửa trong đúng các nhóm đó, giữ lại các thay đổi khác. Lỗi Đặt lại giao diện chỉ được xóa sau khi đặt lại đầy đủ thành công.
+
+Tác vụ Lưu và Đặt lại đã được tiến trình nền tiếp nhận có thể hoàn tất sau khi đóng cửa sổ Cài đặt thông thường. Nếu không thể điều phối an toàn, thao tác ghi thủ công sẽ bị chặn. Không bảo đảm hoàn tất khi đóng trình duyệt, tải lại tiện ích hoặc dừng tiến trình nền giữa chừng: hãy mở lại Cài đặt để kiểm tra giá trị đã lưu. Tự lưu phong cách hiển thị vẫn độc lập; giữa các cửa sổ, lần ghi hoàn tất sau cùng có hiệu lực.
+
 <a id="inspector"></a>
 ## Quan sát bằng Inspector
 
