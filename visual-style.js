@@ -54,16 +54,19 @@
         await commit(Object.freeze({...patch}));
       }else await chrome.storage.local.set(patch);
       persistedStyle=normalize(patch.uiVisualStyle);
-      if(Object.hasOwn(patch,'uiTheme')){themeRefreshRevision++;cacheMode(patch.uiTheme);}
     }).finally(()=>{pendingWrites--;});
     async function finish(ok){
       // Every caller receives its own outcome, even after another selection.
       if(kind==='reset'){resetFailed=!ok;if(ok)styleFailed=false;}
       else styleFailed=!ok;
+      // A successful reset receipt may be older than another window's Save.
+      // Refresh outside the write queue so this read cannot hold later writes.
+      const themeRefresh=kind==='reset'&&ok?refreshTheme():null;
       if(revision===selectionRevision){
         await refreshStyle(revision);
+        if(themeRefresh)await themeRefresh;
         if(revision===selectionRevision)announce(resetFailed?(kind==='style'&&!ok?['appearanceResetFailed','styleSaveFailed']:'appearanceResetFailed'):ok?(kind==='reset'?'appearanceResetSaved':'styleSaved'):'styleSaveFailed');
-      }
+      }else if(themeRefresh)await themeRefresh;
       return {ok,kind};
     }
     return writes.then(()=>finish(true),()=>finish(false));

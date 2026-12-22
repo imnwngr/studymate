@@ -191,3 +191,27 @@ test('the reset writer stays in the local style queue until its commit settles',
   assert.equal(result.ok,true);assert.deepEqual(patches,['editorial-studio','liquid-glass','paper-atelier']);
   assert.equal(s.data.uiTheme,'system');assert.equal(s.data.uiVisualStyle,'paper-atelier');
 });
+
+test('a late reset receipt refreshes the latest saved theme without replacing a new preview',async()=>{
+  for(const delivery of ['seen','pending','read failed']){
+    const written=deferred(),receipt=deferred();
+    let failThemeRead=false;
+    const s=harness({read:(keys,_n,data)=>{
+      if(failThemeRead&&keys.length===1&&keys[0]==='uiTheme')throw Error('synthetic theme read failure');
+      return Object.fromEntries(keys.map(key=>[key,data[key]]));
+    }});
+    await s.api.ready;s.api.markThemePreview();s.root.dataset.theme='system';
+    const reset=s.api.reset(async patch=>{await s.commit(patch);written.resolve();await receipt.promise;});
+    await written.promise;assert.equal(s.data.uiTheme,'system');
+    s.api.markThemePreview();s.root.dataset.theme='dark';
+    // A second Settings window saves a new theme before this callback returns.
+    s.data.uiTheme='light';
+    if(delivery!=='pending')await s.emitTheme('light');
+    failThemeRead=delivery==='read failed';
+    receipt.resolve();
+    assert.equal((await reset).ok,true,delivery);
+    assert.equal(s.cache.get('spark.appearance-mode'),'light',delivery);
+    assert.equal(s.root.dataset.theme,'dark',delivery);
+    assert.equal(s.status.textContent,'appearanceResetSaved',delivery);
+  }
+});
