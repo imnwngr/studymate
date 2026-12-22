@@ -7,6 +7,7 @@
   const cacheKey='spark.visual-style';
   let selected=STYLES[0], writes=Promise.resolve(),pendingWrites=0;
   let selectionRevision=0,refreshRevision=0,themeRevision=0;
+  let resetFailed=false;
   const modeKey='spark.appearance-mode';
   const MODES=Object.freeze(['light','dark','system']);
   const mode=value=>MODES.includes(value)?value:'system';
@@ -25,19 +26,22 @@
       if(revision===selectionRevision&&refresh===refreshRevision&&!pendingWrites)apply(stored.uiVisualStyle);
     }catch{} // Keep the preview if authoritative storage is temporarily unavailable.
   }
-  function persist(patch){
+  function persist(patch,kind='style'){
     const revision=++selectionRevision;
-    announce('');
+    announce(resetFailed?'appearanceResetFailed':'');
     pendingWrites++;
     // Every appearance selection, including reset, shares this ordered queue.
     writes=writes.catch(()=>{}).then(()=>chrome.storage.local.set(patch)).finally(()=>{pendingWrites--;});
-    async function finish(key){
-      if(revision!==selectionRevision)return;
-      // Reconcile failed writes and events received while the queue was busy.
-      await refreshStyle(revision);
-      if(revision===selectionRevision)announce(key);
+    async function finish(ok){
+      // Every caller receives its own outcome, even after another selection.
+      if(kind==='reset')resetFailed=!ok;
+      if(revision===selectionRevision){
+        await refreshStyle(revision);
+        if(revision===selectionRevision)announce(resetFailed?'appearanceResetFailed':ok?(kind==='reset'?'appearanceResetSaved':'styleSaved'):'styleSaveFailed');
+      }
+      return {ok,kind};
     }
-    return writes.then(()=>finish('styleSaved'),()=>finish('styleSaveFailed'));
+    return writes.then(()=>finish(true),()=>finish(false));
   }
   function save(value){
     // Keep rapid selections visible while their queued writes finish.
@@ -46,8 +50,10 @@
   async function reset(){
     themeRevision++;
     apply(STYLES[0]);
-    return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65});
+    return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65},'reset');
   }
+  function markThemePreview(){themeRevision++;}
+  function clearResetFailure(){if(resetFailed){resetFailed=false;announce('');}}
   try{apply(localStorage.getItem(cacheKey));root.dataset.theme=mode(localStorage.getItem(modeKey));}catch{apply(STYLES[0]);}
   const initialTheme=root.dataset.theme,initialThemeRevision=themeRevision;
   const ready=(async()=>{
@@ -70,5 +76,5 @@
     // Read current storage, since an event may arrive after a newer write.
     if(changes.uiVisualStyle&&!pendingWrites)return refreshStyle();
   });
-  globalThis.SparkVisualStyle={STYLES,normalize,apply,save,reset,ready};
+  globalThis.SparkVisualStyle={STYLES,normalize,apply,save,reset,ready,markThemePreview,clearResetFailure};
 })();

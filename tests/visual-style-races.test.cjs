@@ -85,3 +85,24 @@ test('two Settings windows converge to storage even when earlier change events a
   await Promise.all([first.emit('paper-atelier'),second.emit('paper-atelier')]);
   assert.equal(shared.uiVisualStyle,'editorial-studio');assert.equal(first.root.dataset.visualStyle,shared.uiVisualStyle);assert.equal(second.root.dataset.visualStyle,shared.uiVisualStyle);
 });
+
+
+test('reset failure remains distinct from a later successful style-only operation',async()=>{
+  const s=harness({write:patch=>{if(Object.hasOwn(patch,'uiTheme'))throw Error('synthetic reset failure');}});await s.api.ready;
+  const reset=await s.api.reset();const style=await s.api.save('paper-atelier');
+  assert.equal(reset.ok,false);assert.equal(reset.kind,'reset');assert.equal(style.ok,true);assert.equal(style.kind,'style');
+  assert.equal(s.data.uiTheme,'dark');assert.equal(s.data.uiVisualStyle,'paper-atelier');assert.equal(s.status.textContent,'appearanceResetFailed');
+  s.api.clearResetFailure();assert.equal(s.status.textContent,'');
+});
+test('superseded reset still returns its own failure and later reset clears it',async()=>{
+  let fail=true;const gate=deferred(),started=deferred();
+  const s=harness({write:async patch=>{if(Object.hasOwn(patch,'uiTheme')&&fail){started.resolve();await gate.promise;throw Error('synthetic reset failure');}}});await s.api.ready;
+  const reset=s.api.reset();await started.promise;const styles=[s.api.save('editorial-studio'),s.api.save('signal-instrument'),s.api.save('paper-atelier')];gate.resolve();
+  assert.equal((await reset).ok,false);await Promise.all(styles);assert.equal(s.status.textContent,'appearanceResetFailed');
+  fail=false;const retry=await s.api.reset();assert.equal(retry.ok,true);assert.equal(s.status.textContent,'appearanceResetSaved');assert.equal(s.data.uiTheme,'system');
+});
+test('successful reset is not misreported when the following style write fails',async()=>{
+  const s=harness({write:patch=>{if(patch.uiVisualStyle==='paper-atelier')throw Error('synthetic style failure');}});await s.api.ready;
+  assert.equal((await s.api.reset()).ok,true);assert.equal((await s.api.save('paper-atelier')).ok,false);
+  assert.equal(s.data.uiTheme,'system');assert.equal(s.root.dataset.visualStyle,'liquid-glass');assert.equal(s.status.textContent,'styleSaveFailed');
+});
