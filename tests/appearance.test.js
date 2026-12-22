@@ -52,7 +52,7 @@ test('both interfaces load shared appearance runtime',()=>{
   assert.match(read('options.html'),/src="color-studio.js"/);
   assert.match(read('popup.html'),/src="appearance.js"/);
   assert.match(read('options.js'),/uiBackdropStrength:state.uiBackdropStrength/);
-  assert.match(read('popup.js'),/SparkAppearance.load\(\)/);
+  assert.match(read('popup.js'),/SparkAppearance.apply\(/);
 });
 test('palette is keyboard-usable and has a non-palette custom option',()=>{
   const options=read('options.html');const studio=read('color-studio.js');

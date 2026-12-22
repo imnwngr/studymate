@@ -45,7 +45,7 @@ async function renderPopup(){
     chrome:{tabs:{query:async()=>[{id:3,url:'https://fixture.example/'}]},
       webNavigation:{getAllFrames:async()=>[{frameId:0}]},
       storage:{local:{get:async()=>({})}}},
-    SparkAppearance:{async load(){}},SparkI18n:{async load(){},t:key=>key},
+    SparkAppearance:{apply(){}},SparkI18n:{setLanguage(){},setTheme(){},t:key=>key},
     SparkFrameAccess:{async send(_chrome,_tab,_frame,message){
       assert.equal(message.type,'SPARK_SCAN');
       return {ok:true,result:{title:'Synthetic exercise',questions:mockQuestions}};

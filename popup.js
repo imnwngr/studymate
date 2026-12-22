@@ -494,13 +494,26 @@ async function showMode(){
     $('modeLabel').textContent=t('qtiFirstShort');
   }catch{}
 }
+let appearanceRevision=0;
+async function loadAppearancePreferences(){
+  const revision=++appearanceRevision;
+  // Apply one coherent snapshot; an older bootstrap/event read must not win later.
+  const stored=await chrome.storage.local.get(['uiLanguage','uiTheme','uiBackdropColor','uiBackdropStrength']);
+  if(revision!==appearanceRevision)return false;
+  I.setLanguage(stored.uiLanguage||'en');
+  const theme=I.setTheme(stored.uiTheme||'system');
+  // This accepted snapshot owns Popup appearance, including the earlier style bootstrap.
+  globalThis.SparkVisualStyle?.markThemePreview?.(theme);
+  SparkAppearance.apply(stored.uiBackdropColor||SparkAppearance.DEFAULT_COLOR,stored.uiBackdropStrength??SparkAppearance.DEFAULT_STRENGTH);
+  return true;
+}
 async function initialize(){
   $('runtimeVersion').textContent=t('runtimeVersion');
-  try {await I.load();await SparkAppearance.load();const stored=await chrome.storage.local.get(['autoNext']);state.autoNext=stored.autoNext!==false;}catch{}
+  try {await loadAppearancePreferences();const stored=await chrome.storage.local.get(['autoNext']);state.autoNext=stored.autoNext!==false;}catch{}
   await showMode();await refreshSiteStatus();await scanPage();
 }
 chrome.storage.onChanged?.addListener((changes,area)=>{if(area==='local'&&(changes.uiLanguage||changes.uiTheme||changes.uiBackdropColor||changes.uiBackdropStrength)){
-  Promise.all([I.load(),SparkAppearance.load()]).then(()=>{showMode();refreshSiteStatus();if(state.questions.length){render();updateAnswers();$('count').textContent=t('count',{n:state.questions.length,frame:state.frameId});}}).catch(()=>{});
+  loadAppearancePreferences().then(applied=>{if(!applied)return;showMode();refreshSiteStatus();if(state.questions.length){render();updateAnswers();$('count').textContent=t('count',{n:state.questions.length,frame:state.frameId});}}).catch(()=>{});
 }});
 chrome.tabs.onActivated?.addListener(()=>{state.lastApplyVerified=false;$('submitNext').disabled=true;refreshSiteStatus();});
 chrome.tabs.onUpdated?.addListener((_tabId,change)=>{if(change.url){state.lastApplyVerified=false;$('submitNext').disabled=true;refreshSiteStatus();}});
