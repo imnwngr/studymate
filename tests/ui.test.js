@@ -61,7 +61,7 @@ test('popup sizing does not depend on its initial viewport width',()=>{
   assert.match(bodyRule,/max-height:640px/);
 });
 test('runtime version labels use the shared localization bindings',()=>{
-  assert.match(popup,/<span class="header-version" data-i18n="runtimeVersion"><\/span>/);
+  assert.match(popup,/<span id="runtimeVersion" class="header-version" data-i18n="runtimeVersion"><\/span>/);
   assert.match(options,/data-i18n="version"/);
   assert.match(options,/data-i18n="sidebarSubtitle"/);
 });

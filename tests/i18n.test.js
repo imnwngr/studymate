@@ -218,3 +218,19 @@ test('version labels remain readable when the extension runtime is unavailable',
     assert.equal(engine.t('sidebarSubtitle'),'Settings');
   }
 });
+test('popup shows the manifest version before settings storage resolves or fails',async()=>{
+  const {engine}=languageEngine({storageError:new Error('Storage unavailable')});
+  const popupSource=fs.readFileSync(path.join(root,'popup.js'),'utf8');
+  const initialize=popupSource.slice(popupSource.indexOf('async function initialize(){'),
+    popupSource.indexOf('chrome.storage.onChanged?.addListener'));
+  const badge={textContent:''},calls=[];
+  const world={I:engine,t:engine.t,$:id=>{assert.equal(id,'runtimeVersion');return badge;},
+    SparkAppearance:{load(){throw Error('Not reached after storage failure');}},
+    showMode:async()=>calls.push('mode'),refreshSiteStatus:async()=>calls.push('site'),scanPage:async()=>calls.push('scan')};
+  vm.runInNewContext(initialize+';globalThis.run=initialize;',world);
+  const ready=world.run();
+  assert.equal(badge.textContent,manifest.version);
+  await ready;
+  assert.equal(badge.textContent,manifest.version);
+  assert.deepEqual(calls,['mode','site','scan']);
+});

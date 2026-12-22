@@ -485,6 +485,7 @@ async function showMode(){
   }catch{}
 }
 async function initialize(){
+  $('runtimeVersion').textContent=t('runtimeVersion');
   try {await I.load();await SparkAppearance.load();const stored=await chrome.storage.local.get(['autoNext']);state.autoNext=stored.autoNext!==false;}catch{}
   await showMode();await refreshSiteStatus();await scanPage();
 }
