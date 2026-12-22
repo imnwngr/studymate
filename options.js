@@ -122,7 +122,7 @@ function initialize(){
       Object.assign(state,config,preferences);
       state.editingId=config.activeProfileId||config.profiles[0]?.id||'';
       I.setLanguage(state.uiLanguage);I.setTheme(state.uiTheme);
-      SparkVisualStyle.markThemePreview?.();
+      SparkVisualStyle.markThemePreview?.(state.uiTheme);
       colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
       $('uiLanguage').value=state.uiLanguage;$('uiTheme').value=state.uiTheme;$('autoNext').checked=state.autoNext;
       render();
@@ -144,13 +144,20 @@ for(const radio of document.querySelectorAll('input[name="aiMode"]')){
 }
 $('resetAppearance').addEventListener('click',async()=>{
   if(initialization!=='ready'||preferencesBusy)return;
+  const hadEdits=state.dirty;
   setPreferencesBusy(true);
   try{
     state.uiTheme='system';$('uiTheme').value='system';I.setTheme('system');SparkVisualStyle.markThemePreview?.();
-    colorStudio.set(SparkAppearance.DEFAULT_COLOR,SparkAppearance.DEFAULT_STRENGTH,true);
+    state.uiBackdropColor=SparkAppearance.DEFAULT_COLOR;state.uiBackdropStrength=SparkAppearance.DEFAULT_STRENGTH;
+    colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);
     markDirty();
-    await SparkVisualStyle.reset();
-  }finally{setPreferencesBusy(false);}
+    const revision=editRevision;
+    const result=await SparkVisualStyle.reset();
+    if(!result?.ok){message(t('appearanceResetFailed'),true);return;}
+    if(!hadEdits&&revision===editRevision)markSaved();
+    message(t(revision===editRevision?'appearanceResetSaved':'savedEarlierEdits'));
+  }catch{message(t('appearanceResetFailed'),true);}
+  finally{setPreferencesBusy(false);}
 });
 $('uiLanguage').addEventListener('change',()=>{if(initialization!=='ready')return;state.uiLanguage=$('uiLanguage').value;I.setLanguage(state.uiLanguage);render();document.dispatchEvent(new Event('spark-language-changed'));markDirty();});
 $('uiTheme').addEventListener('change',()=>{if(initialization!=='ready')return;state.uiTheme=$('uiTheme').value;I.setTheme(state.uiTheme);SparkVisualStyle.markThemePreview?.();markDirty();});
@@ -232,6 +239,7 @@ $('save').addEventListener('click',async()=>{
       if(!granted)throw new Error(t('permissionsDenied'));
     }
     await chrome.storage.local.set(snapshot);
+    SparkVisualStyle.clearResetFailure?.();
     let cleanupFailed=false;
     try{await chrome.storage.local.remove(['apiKey','model','useAI']);}catch{cleanupFailed=true;}
     const unchanged=revision===editRevision;
