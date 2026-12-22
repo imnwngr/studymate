@@ -258,6 +258,7 @@ function settingsSnapshot(){
 $('save').addEventListener('click',async()=>{
   if(initialization!=='ready'||preferencesBusy)return;
   const revision=editRevision,snapshot=settingsSnapshot();
+  let failureMessage;
   setPreferencesBusy(true);
   try {
     const selected=P.selectedProfiles({profiles:snapshot.aiProfiles,aiMode:snapshot.aiMode,activeProfileId:snapshot.activeProfileId});
@@ -266,9 +267,10 @@ $('save').addEventListener('click',async()=>{
     for(const p of selected)P.validateProfile(p);
     // Validate, authorize and persist the same detached snapshot from this click.
     const origins=[...new Set(selected.map(p=>P.originPattern(p.endpoint)))];
+    failureMessage=t('settingsSaveFailed');
     if(origins.length){
       const granted=await chrome.permissions.request({origins});
-      if(!granted)throw new Error(t('permissionsDenied'));
+      if(!granted){failureMessage=t('permissionsDenied');throw new Error(failureMessage);}
     }
     await chrome.storage.local.set(snapshot);
     SparkVisualStyle.clearResetFailure?.();
@@ -278,7 +280,7 @@ $('save').addEventListener('click',async()=>{
     if(unchanged)markSaved();
     const savedMessage=unchanged?t('savedProfiles',{n:snapshot.aiProfiles.length,mode:snapshot.aiMode}):t('savedEarlierEdits');
     message(cleanupFailed?`${savedMessage} ${t('settingsCleanupPending')}`:savedMessage,cleanupFailed);
-  }catch(error){message(error.message||String(error),true);}
+  }catch(error){message(failureMessage||error.message||t('settingsSaveFailed'),true);}
   finally{await setPreferencesBusy(false);}
 });
 for(const link of document.querySelectorAll('[data-nav]')){

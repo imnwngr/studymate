@@ -226,6 +226,7 @@ test('popup shows the manifest version before settings storage resolves or fails
   const badge={textContent:''},calls=[];
   const world={I:engine,t:engine.t,$:id=>{assert.equal(id,'runtimeVersion');return badge;},
     SparkAppearance:{load(){throw Error('Not reached after storage failure');}},
+    loadAppearancePreferences:async()=>{throw Error('Storage unavailable');},
     showMode:async()=>calls.push('mode'),refreshSiteStatus:async()=>calls.push('site'),scanPage:async()=>calls.push('scan')};
   vm.runInNewContext(initialize+';globalThis.run=initialize;',world);
   const ready=world.run();
@@ -233,4 +234,12 @@ test('popup shows the manifest version before settings storage resolves or fails
   await ready;
   assert.equal(badge.textContent,manifest.version);
   assert.deepEqual(calls,['mode','site','scan']);
+});
+
+test('settings lifecycle and operation outcomes have explicit copy in all four locales',()=>{
+  const {engine}=languageEngine();
+  for(const key of ['settingsLoading','settingsLoadFailed','retrySettings','settingsSaveFailed','savedEarlierEdits','settingsCleanupPending','appearanceResetFailed','appearanceResetSaved']){
+    engine.setLanguage('en');const english=engine.t(key);assert.notEqual(english,key);
+    for(const locale of ['vi','zh-CN','zh-TW']){engine.setLanguage(locale);assert.notEqual(engine.t(key),key);assert.notEqual(engine.t(key),english);}
+  }
 });

@@ -120,3 +120,15 @@ test('configuration events during initialization force a fresh snapshot before S
 test('a saved appearance event during a clean Save is reconciled when the write finishes',async()=>{
   const cleanup=deferred(),cleaning=deferred(),refreshed=deferred();let reads=0;const s=setup({cleanup:()=>{cleaning.resolve();return cleanup.promise;},read:async(keys,stored)=>{const result=Object.fromEntries(keys.map(k=>[k,stored[k]]));if(++reads>1)refreshed.resolve();return result;}});await s.ready();const saving=s.click('save');await cleaning.promise;s.stored.uiTheme='light';await s.emit({uiTheme:{newValue:'light'}});cleanup.resolve();await saving;await refreshed.promise;assert.equal(s.nodes.get('uiTheme').value,'light');
 });
+for(const field of ['autoNext','enabled','activeProfile','profileName','endpoint','model','addProfile','removeProfile','wallpaper'])test(`changing ${field} during a write participates in the edit revision`,async()=>{
+  const gate=deferred(),writing=deferred();const s=setup({persist:()=>{writing.resolve();return gate.promise;}});await s.ready();const saving=s.click('save');await writing.promise;
+  if(field==='wallpaper')s.color('#abcdef',40);
+  else if(field==='addProfile'){s.nodes.get('newProvider').value='openai';await s.click(field);}
+  else if(field==='removeProfile')await s.click(field);
+  else if(field==='autoNext'||field==='enabled'){s.nodes.get(field).checked=!s.nodes.get(field).checked;await s.change(field,'','change');}
+  else await s.change(field,field==='endpoint'?'https://api.openai.com/v2/chat/completions':field==='activeProfile'?'synthetic':'Changed value',field==='activeProfile'?'change':'input');
+  gate.resolve();await saving;assert.equal(vm.runInContext('state.dirty',s.context),true);assert.equal(s.stored.aiProfiles.length,1);assert.equal(s.stored.aiProfiles[0].name,'Synthetic');
+});
+test('storage write errors do not render underlying configuration details',async()=>{
+  const s=setup({persist:async()=>{throw Error('dummy-sensitive-value');}});await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.doesNotMatch(s.nodes.get('message').textContent,/dummy-sensitive-value/);assert.equal(vm.runInContext('state.dirty',s.context),true);
+});
