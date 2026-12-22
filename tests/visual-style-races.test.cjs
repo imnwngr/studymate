@@ -109,6 +109,12 @@ test('successful reset is not misreported when the following style write fails',
 });
 
 
+test('Settings initialization blocks style writes and reset even through direct API calls',async()=>{
+  const writes=[];const s=harness({settingsState:'initializing',write:p=>writes.push(p)});await s.api.ready;
+  assert.equal((await s.api.save('paper-atelier')).ok,false);assert.equal((await s.api.reset()).ok,false);assert.equal(writes.length,0);assert.equal(s.root.dataset.visualStyle,'liquid-glass');
+  s.root.dataset.settingsState='failed';assert.equal((await s.api.save('paper-atelier')).ok,false);assert.equal(writes.length,0);
+  s.root.dataset.settingsState='ready';assert.equal((await s.api.save('paper-atelier')).ok,true);assert.equal(writes.length,1);
+});
 test('failed style write and failed recovery read restore the last known saved style and cache',async()=>{
   let failed=false;const s=harness({stored:{uiVisualStyle:'editorial-studio'},read:(keys,n,data)=>{if(failed)throw Error('synthetic read failure');return Object.fromEntries(keys.map(k=>[k,data[k]]));},write:()=>{failed=true;throw Error('synthetic write failure');}});await s.api.ready;
   assert.equal((await s.api.save('paper-atelier')).ok,false);assert.equal(s.data.uiVisualStyle,'editorial-studio');assert.equal(s.root.dataset.visualStyle,'editorial-studio');assert.equal(s.cache.get('spark.visual-style'),'editorial-studio');assert.equal(s.radios.find(r=>r.checked).value,'editorial-studio');assert.equal(s.status.textContent,'styleSaveFailed');

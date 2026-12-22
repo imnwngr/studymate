@@ -29,6 +29,7 @@
       if(revision===selectionRevision&&refresh===refreshRevision&&!pendingWrites)apply(persistedStyle);
     } // A failed read must not cache an unsuccessful preview as a saved choice.
   }
+  function editingReady(){return !root.dataset.settingsState||root.dataset.settingsState==='ready';}
   async function refreshTheme(){
     const refresh=++themeRefreshRevision,revision=themeRevision,previous=root.dataset.theme;
     try{
@@ -60,10 +61,12 @@
     return writes.then(()=>finish(true),()=>finish(false));
   }
   function save(value){
+    if(!editingReady()){apply(selected);return Promise.resolve({ok:false,kind:'style'});}
     // Keep rapid selections visible while their queued writes finish.
     return persist({uiVisualStyle:apply(value)});
   }
   async function reset(){
+    if(!editingReady())return {ok:false,kind:'reset'};
     themeRevision++;themeRefreshRevision++;
     apply(STYLES[0]);
     return persist({uiVisualStyle:STYLES[0],uiTheme:'system',uiBackdropColor:'#90adce',uiBackdropStrength:65},'reset');
