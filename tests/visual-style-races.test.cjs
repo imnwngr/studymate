@@ -146,3 +146,10 @@ test('a failed style write cannot conceal its failure behind an earlier failed r
   await s.api.reset();await s.api.save('paper-atelier');
   assert.match(s.status.textContent,/appearanceResetFailed/);assert.match(s.status.textContent,/styleSaveFailed/);
 });
+
+
+test('saving manual preferences clears reset failure without discarding an independent style failure',async()=>{
+  let fail=true;const s=harness({write:()=>{if(fail)throw Error('synthetic write failure');}});await s.api.ready;
+  await s.api.reset();await s.api.save('paper-atelier');s.api.clearResetFailure();assert.equal(s.status.textContent,'styleSaveFailed');
+  fail=false;await s.api.save('paper-atelier');assert.equal(s.status.textContent,'styleSaved');
+});

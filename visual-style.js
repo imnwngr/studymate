@@ -7,7 +7,7 @@
   const cacheKey='spark.visual-style';
   let selected=STYLES[0], writes=Promise.resolve(),pendingWrites=0;
   let selectionRevision=0,refreshRevision=0,themeRevision=0;
-  let resetFailed=false,themeOwned=false,themeRefreshRevision=0;
+  let resetFailed=false,styleFailed=false,themeOwned=false,themeRefreshRevision=0;
   let persistedStyle=STYLES[0];
   const modeKey='spark.appearance-mode';
   const MODES=Object.freeze(['light','dark','system']);
@@ -54,7 +54,8 @@
     }).finally(()=>{pendingWrites--;});
     async function finish(ok){
       // Every caller receives its own outcome, even after another selection.
-      if(kind==='reset')resetFailed=!ok;
+      if(kind==='reset'){resetFailed=!ok;if(ok)styleFailed=false;}
+      else styleFailed=!ok;
       if(revision===selectionRevision){
         await refreshStyle(revision);
         if(revision===selectionRevision)announce(resetFailed?(kind==='style'&&!ok?['appearanceResetFailed','styleSaveFailed']:'appearanceResetFailed'):ok?(kind==='reset'?'appearanceResetSaved':'styleSaved'):'styleSaveFailed');
@@ -79,7 +80,7 @@
     // Only guarded authoritative reads pass a value; ordinary previews never cache.
     if(persistedTheme!==undefined){themeRefreshRevision++;cacheMode(persistedTheme);}
   }
-  function clearResetFailure(){if(resetFailed){resetFailed=false;announce('');}}
+  function clearResetFailure(){if(resetFailed){resetFailed=false;announce(styleFailed&&!pendingWrites?'styleSaveFailed':'');}}
   try{apply(localStorage.getItem(cacheKey));root.dataset.theme=mode(localStorage.getItem(modeKey));}catch{apply(STYLES[0]);}
   persistedStyle=selected;
   const initialTheme=root.dataset.theme,initialThemeRevision=themeRevision,initialThemeRefresh=themeRefreshRevision;
