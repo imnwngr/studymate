@@ -7,6 +7,19 @@ let initialization='initializing',initializationAttempt=null;
 const colorStudio=SparkColorStudio.mount(({color,strength})=>{if(initialization!=='ready'){colorStudio.set(state.uiBackdropColor,state.uiBackdropStrength);return;}state.uiBackdropColor=color;state.uiBackdropStrength=strength;markDirty();});
 const attrs=['profileName','endpoint','model','apiKey','responseFormat','enabled'];
 let preferencesBusy=false,editRevision=0;
+let connectionRevision=0,connectionPending=false,connectionProfile='';
+function connectionKey(profile){
+  if(!profile)return '';
+  // Keep the key in memory only: it includes the exact credentials being tested.
+  return JSON.stringify(['id','provider','endpoint','model','apiKey','responseFormat'].map(key=>profile[key]));
+}
+function invalidateConnection(){
+  connectionRevision++;connectionPending=false;connectionProfile='';
+  $('connectionStatus').textContent='';$('testConnection').disabled=false;
+}
+function invalidateChangedConnection(){
+  if(connectionProfile&&connectionKey(editing())!==connectionProfile)invalidateConnection();
+}
 function setPreferencesBusy(busy){
   preferencesBusy=busy;
   const blocked=initialization!=='ready'||busy;
@@ -76,7 +89,7 @@ function setKeyVisibility(visible){
   $('toggleKey').textContent=label;$('toggleKey').setAttribute('aria-label',label+' API key');
 }
 function renderEditor(){
-  const p=editing();$('profileEditor').hidden=!p;
+  const p=editing();invalidateChangedConnection();$('profileEditor').hidden=!p;
   if(!p)return;
   $('profileName').value=p.name;
   $('provider').value=p.provider;
@@ -143,7 +156,7 @@ function setInitialization(next){
 function initialize(){
   if(initializationAttempt)return initializationAttempt;
   const retrying=initialization==='failed';
-  setInitialization('initializing');
+  invalidateConnection();setInitialization('initializing');
   $('message').hidden=true;$('saveState').dataset.i18n='settingsLoading';$('saveState').textContent=t('settingsLoading');
   initializationAttempt=(async()=>{
     try{
@@ -233,7 +246,7 @@ for(const name of attrs){
         }
       }catch{}
     }
-    p[field]=value;
+    p[field]=value;invalidateChangedConnection();
     if(name==='profileName')renderLists();
     markDirty();
   });
@@ -243,17 +256,22 @@ $('toggleKey').addEventListener('click',()=>{
   setKeyVisibility($('apiKey').type==='password');
 });
 $('testConnection').addEventListener('click',async()=>{
-  if(initialization!=='ready')return;
-  const button=$('testConnection'), status=$('connectionStatus');
-  button.disabled=true;status.textContent='Connecting…';
+  if(initialization!=='ready'||connectionPending)return;
+  const button=$('testConnection'),status=$('connectionStatus');
+  const revision=++connectionRevision;
+  connectionProfile=connectionKey(editing());connectionPending=true;
+  const current=()=>revision===connectionRevision&&connectionProfile===connectionKey(editing());
+  button.disabled=true;status.textContent=t('connectionTesting');
   try {
     const profile=P.validateProfile(editing());
+    // Request permission from the user click, and test only this detached profile.
     const granted=await chrome.permissions.request({origins:[P.originPattern(profile.endpoint)]});
-    if(!granted)throw new Error(t('permissionsDenied'));
+    if(!current())return;
+    if(!granted){status.textContent=t('permissionsDenied');return;}
     const result=await chrome.runtime.sendMessage({type:'SPARK_TEST_PROVIDER',profile});
-    status.textContent=result?.ok?'Connected':(result?.error||'Connection failed.');
-  } catch(error){status.textContent=error?.message||'Connection failed.';}
-  finally{button.disabled=false;}
+    if(current())status.textContent=t(result?.ok?'connectionConnected':'connectionFailed');
+  }catch{if(current())status.textContent=t('connectionFailed');}
+  finally{if(current()){connectionPending=false;button.disabled=false;}}
 });
 function settingsSnapshot(){
   return {aiProfiles:state.profiles.map(P.sanitizeProfile),aiMode:currentMode(),activeProfileId:state.activeProfileId,uiLanguage:state.uiLanguage,uiTheme:state.uiTheme,uiBackdropColor:state.uiBackdropColor,uiBackdropStrength:state.uiBackdropStrength,autoNext:state.autoNext};

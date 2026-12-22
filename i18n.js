@@ -59,6 +59,12 @@
     'zh-CN':{settingsSaveFailed:'无法保存设置。您的更改尚未保存，请重试。',appearanceResetFailed:'重置外观失败。您的更改尚未保存。',appearanceResetSaved:'外观重置已保存。',settingsCleanupPending:'旧配置清理尚未完成。已保存的设置仍然安全；请再次保存以重试。',savedEarlierEdits:'先前的更改已保存，较新的编辑尚未保存。',settingsLoading:'正在加载设置…',settingsLoadFailed:'无法加载设置。已保存的配置未更改。请重试。',retrySettings:'重新加载设置'},
     'zh-TW':{settingsSaveFailed:'無法儲存設定。您的變更尚未儲存，請重試。',appearanceResetFailed:'重設外觀失敗。您的變更尚未儲存。',appearanceResetSaved:'外觀重設已儲存。',settingsCleanupPending:'舊組態清理尚未完成。已儲存的設定仍然安全；請再次儲存以重試。',savedEarlierEdits:'先前的變更已儲存，較新的編輯尚未儲存。',settingsLoading:'正在載入設定…',settingsLoadFailed:'無法載入設定。已儲存的組態未變更。請重試。',retrySettings:'重新載入設定'}
   };
+  const connectionCopy={
+    en:{connectionTesting:'Connecting…',connectionConnected:'Connected',connectionFailed:'Connection failed. Check the profile and try again.'},
+    vi:{connectionTesting:'Đang kết nối…',connectionConnected:'Đã kết nối',connectionFailed:'Kết nối thất bại. Hãy kiểm tra hồ sơ và thử lại.'},
+    'zh-CN':{connectionTesting:'正在连接…',connectionConnected:'已连接',connectionFailed:'连接失败。请检查配置并重试。'},
+    'zh-TW':{connectionTesting:'正在連線…',connectionConnected:'已連線',connectionFailed:'連線失敗。請檢查設定並重試。'}
+  };
   const siteCopy={
     en:{siteRegistered:'Supported website — {site}',siteUnregistered:'Website not in the supported list. Scan and Solve may still work.',siteAccessUnavailable:'Page access is unavailable. Check site permissions.',siteSomeFramesUnavailable:'Some frames are inaccessible. Check site permissions.',siteScanFailed:'Scan failed in an accessible frame. See extension diagnostics.',genericSubmitUnsupported:'Submission is not available for this adapter.',genericNavigationUnsupported:'Automatic navigation is not available for this adapter.'},
     vi:{siteRegistered:'Trang web được hỗ trợ — {site}',siteUnregistered:'Trang web chưa có trong danh sách hỗ trợ. Quét và Giải vẫn có thể hoạt động.',siteAccessUnavailable:'Không thể truy cập trang. Hãy kiểm tra quyền truy cập trang web.',siteSomeFramesUnavailable:'Không thể truy cập một số khung. Hãy kiểm tra quyền trang web.',siteScanFailed:'Không quét được một khung đã truy cập. Hãy xem chẩn đoán của tiện ích.',genericSubmitUnsupported:'Bộ điều hợp này chưa hỗ trợ nộp bài.',genericNavigationUnsupported:'Bộ điều hợp này chưa hỗ trợ tự động chuyển bài.'},
@@ -73,7 +79,7 @@
   };
   const baseCopy={en,vi,'zh-CN':zhCN,'zh-TW':zhTW};
   const supported=new Set(Object.keys(baseCopy));
-  const copyGroups=[appearanceCopy,styleCopy,settingsCopy,settingsLifecycleCopy,siteCopy,inspectorCopy];
+  const copyGroups=[appearanceCopy,styleCopy,settingsCopy,settingsLifecycleCopy,connectionCopy,siteCopy,inspectorCopy];
   const supplementalCopy={};
   for(const locale of supported){
     supplementalCopy[locale]=Object.assign({},...copyGroups.map(group=>group[locale]));
