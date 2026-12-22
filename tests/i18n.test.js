@@ -6,10 +6,11 @@ const path=require('node:path');
 const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const code=fs.readFileSync(path.join(root,'i18n.js'),'utf8');
-function languageEngine({saved={},storageError}={}){
+const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
+function languageEngine({saved={},storageError,runtime={getManifest:()=>manifest}}={}){
   const document={documentElement:{lang:'en',dataset:{}},querySelectorAll:()=>[]};
   const reads=[];
-  const chrome={storage:{local:{async get(keys){
+  const chrome={runtime,storage:{local:{async get(keys){
     reads.push(Array.from(keys));
     if(storageError)throw storageError;
     return saved;
@@ -188,4 +189,32 @@ test('load propagates a storage failure without partially changing current setti
   await assert.rejects(engine.load(),error);
   assert.equal(engine.language,'vi');
   assert.equal(document.documentElement.dataset.theme,'light');
+});
+
+test('runtime version labels and popup use the installed manifest in every locale',()=>{
+  const version='8.7.6';
+  let reads=0;
+  const {engine,document}=languageEngine({runtime:{getManifest(){reads++;return {...manifest,version};}}});
+  const popup={dataset:{i18n:'runtimeVersion'},textContent:'',innerHTML:'unchanged'};
+  const settings={dataset:{i18n:'version'},textContent:''};
+  const subtitle={dataset:{i18n:'sidebarSubtitle'},textContent:''};
+  document.querySelectorAll=selector=>selector==='[data-i18n]'?[popup,settings,subtitle]:[];
+  for(const [locale,prefix,sidebar] of [['en','Version','Settings'],['vi','Phiên bản','Cài đặt'],
+    ['zh-CN','版本','设置'],['zh-TW','版本','設定']]){
+    engine.setLanguage(locale);
+    assert.equal(popup.textContent,version);
+    assert.equal(settings.textContent,`${prefix} ${version}`);
+    assert.equal(subtitle.textContent,`${sidebar} · v${version}`);
+    assert.equal(popup.innerHTML,'unchanged');
+  }
+  assert.equal(reads,1);
+});
+test('version labels remain readable when the extension runtime is unavailable',()=>{
+  for(const runtime of [null,{}, {getManifest:()=>undefined}, {getManifest:()=>({})},
+    {getManifest(){throw Error('Unavailable in synthetic preview');}}]){
+    const {engine}=languageEngine({runtime});
+    assert.equal(engine.t('runtimeVersion'),'');
+    assert.equal(engine.t('version'),'Version');
+    assert.equal(engine.t('sidebarSubtitle'),'Settings');
+  }
 });

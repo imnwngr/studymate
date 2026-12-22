@@ -60,10 +60,10 @@ test('popup sizing does not depend on its initial viewport width',()=>{
   assert.doesNotMatch(bodyRule,/100vw|100vh/);
   assert.match(bodyRule,/max-height:640px/);
 });
-test('design version matches the extension manifest',()=>{
-  const manifest=JSON.parse(read('manifest.json'));
-  assert.equal(manifest.version,'1.0');
+test('runtime version labels use the shared localization bindings',()=>{
+  assert.match(popup,/<span class="header-version" data-i18n="runtimeVersion"><\/span>/);
   assert.match(options,/data-i18n="version"/);
+  assert.match(options,/data-i18n="sidebarSubtitle"/);
 });
 
 test('all four UI languages and three themes are available',()=>{
