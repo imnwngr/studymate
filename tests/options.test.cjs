@@ -202,3 +202,118 @@ test('conflict messages and discard confirmation name only static group labels i
 test('preference Save and Reset dispatch only their participating groups without API profiles',async()=>{
   const s=setup();await s.ready();await s.change('uiTheme','light','change');await s.click('save');assert.deepEqual(s.messages[0].expected,{uiTheme:'dark'});assert.deepEqual(s.messages[0].snapshot,{uiTheme:'light'});await s.click('resetAppearance');const reset=s.messages[1];assert.deepEqual(Object.keys(reset.expected).sort(),['uiBackdropColor','uiBackdropStrength','uiTheme']);assert.deepEqual(Object.keys(reset.snapshot).sort(),['uiBackdropColor','uiBackdropStrength','uiTheme']);assert.doesNotMatch(JSON.stringify(s.messages),/dummy-key|aiProfiles/);assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-key');
 });
+
+test('model buttons follow provider, allow manual overrides and invalidate old test results',async()=>{
+  const s=setup();await s.ready();
+  const choices=s.nodes.get('modelChoices');
+  assert.deepEqual(choices.children.map(b=>b.value),['gpt-5.4-mini','gpt-5.4']);
+  await s.click('testConnection');
+  choices.children[1].listeners.click();
+  assert.equal(s.nodes.get('model').value,'gpt-5.4');
+  assert.equal(s.nodes.get('connectionStatus').textContent,'');
+  await s.change('model','manual-model');
+  assert.ok(choices.children.every(b=>b['aria-pressed']==='false'));
+  await s.change('provider','deepseek','change');
+  assert.deepEqual(choices.children.map(b=>b.value),['deepseek-flash','deepseek-v4-pro']);
+  await s.change('provider','custom','change');
+  assert.equal(choices.children.length,0);
+});
+test('a rate limit uses a translated message without showing provider output',async()=>{
+  const s=setup({send:async()=>({ok:false,code:'limited',error:'dummy-sensitive'})});
+  await s.ready();await s.change('uiLanguage','vi','change');await s.click('testConnection');
+  assert.match(s.nodes.get('connectionStatus').textContent,/hạn mức/);
+  assert.doesNotMatch(s.nodes.get('connectionStatus').textContent,/dummy-sensitive/);
+});
+
+test('first run offers Gemini Helium, opens the official portal and saves only after user input',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  assert.equal(s.nodes.get('model').value,'gemini-helium');
+  assert.equal(s.nodes.get('keyPortal').href,'https://aistudio.google.com/apikey');
+  assert.equal(s.nodes.get('apiKey').value,'');
+  assert.equal(s.writes.length,0);
+  await s.change('apiKey','dummy-key');
+  await s.click('save');
+  assert.equal(s.stored.aiMode,'single');
+  assert.equal(s.stored.aiProfiles[0].model,'gemini-helium');
+  assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-key');
+  const reopened=setup({initial:s.stored});await reopened.ready();
+  assert.equal(reopened.nodes.get('model').value,'gemini-helium');
+});
+test('links only point to official providers and custom endpoints do not inherit pricing',async()=>{
+  const s=setup();await s.ready();
+  for(const provider of ['groq','nvidia','mistral','gemini','deepseek','cerebras','openrouter','openai']){
+    await s.change('provider',provider,'change');
+    assert.equal(s.nodes.get('keyPortal').hidden,false);
+    assert.match(s.nodes.get('keyPortal').href,/^https:\/\//);
+  }
+  await s.change('endpoint','https://synthetic.invalid/v1/chat/completions');
+  assert.equal(s.nodes.get('keyPortal').hidden,true);
+  assert.equal(s.nodes.get('accessTier').textContent,'Check pricing');
+  await s.change('provider','ollama','change');
+  assert.equal(s.nodes.get('keyPortal').hidden,true);
+});
+test('an existing paid OpenRouter model keeps its ID without a free badge',async()=>{
+  const s=setup();await s.ready();
+  await s.change('provider','openrouter','change');
+  await s.change('model','openai/gpt-5.4-mini');
+  assert.equal(s.nodes.get('accessTier').textContent,'Check pricing');
+  await s.change('apiKey','dummy');
+  await s.click('save');
+  const reopened=setup({initial:s.stored});await reopened.ready();
+  assert.equal(reopened.nodes.get('model').value,'openai/gpt-5.4-mini');
+  assert.equal(reopened.nodes.get('accessTier').textContent,'Check pricing');
+});
+
+test('provider gallery switches a blank starter without multiplying drafts and keeps edits',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  const cards=()=>s.nodes.get('providerCatalog').children;
+  const pick=id=>cards().find(b=>b.dataset.service===id).listeners.click();
+  assert.equal(cards()[0].dataset.service,'gemini');
+  assert.equal(cards().length,5);
+  await s.click('allProviders');assert.equal(cards().length,10);
+  pick('openrouter');pick('groq');
+  assert.equal(s.nodes.get('profileCount').textContent,'1 / 8');
+  await s.change('apiKey','dummy-draft');
+  pick('gemini');pick('groq');
+  assert.equal(s.nodes.get('apiKey').value,'dummy-draft');
+  assert.equal(s.nodes.get('profileCount').textContent,'2 / 8');
+  assert.equal(s.writes.length,0);
+});
+test('Hydrogen has a free tier while Neon and Carbon explicitly show paid access',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  for(const model of ['gemini-4-neon','gemini-4-carbon','gemini-4-hydrogen']){
+    await s.change('model',model);
+    assert.equal(s.nodes.get('accessTier').textContent,model.endsWith('hydrogen')?'Free tier':'Paid API');
+  }
+  await s.change('apiKey','dummy');await s.click('save');
+  assert.equal(s.stored.aiMode,'single');
+  assert.equal(s.stored.aiProfiles[0].model,'gemini-4-hydrogen');
+});
+test('Gemini discovery is explicit, filters non-chat IDs and never auto-selects a model',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  let calls=0;
+  s.context.AbortSignal={timeout:()=>null};
+  s.context.fetch=async(url,init)=>{
+    calls++;assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/openai/models');
+    assert.equal(init.redirect,'error');assert.equal(init.headers.Authorization,'Bearer dummy');
+    return {ok:true,json:async()=>({data:[{id:'models/gemini-future'},{id:'gemini-future'},{id:'gemini-image'},{id:'other'}]})};
+  };
+  await s.click('loadModels');assert.equal(calls,0);
+  await s.change('apiKey','dummy');assert.equal(calls,0);
+  await s.click('loadModels');
+  assert.equal(calls,1);assert.equal(s.nodes.get('remoteModels').children.length,2);
+  assert.equal(s.nodes.get('model').value,'gemini-helium');
+  await s.change('remoteModels','gemini-future','change');
+  assert.equal(s.nodes.get('accessTier').textContent,'Check pricing');
+  await s.change('endpoint','https://synthetic.invalid/v1/chat/completions');
+  await s.click('loadModels');assert.equal(calls,1);
+});
+test('changing the key drops a late Gemini model response',async()=>{
+  const s=setup({initial:{}});await s.ready();const gate=deferred(),started=deferred();
+  s.context.AbortSignal={timeout:()=>null};s.context.fetch=()=>{started.resolve();return gate.promise;};
+  await s.change('apiKey','dummy');const load=s.click('loadModels');await started.promise;
+  await s.change('apiKey','next-dummy');
+  gate.resolve({ok:true,json:async()=>({data:[{id:'gemini-late'}]})});await load;
+  assert.equal(s.nodes.get('remoteModels').hidden,true);
+  assert.equal(s.nodes.get('loadModels').disabled,false);
+});

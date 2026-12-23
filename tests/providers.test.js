@@ -10,8 +10,8 @@ const payload={title:'Exercise',questions:[
 const answer=(id,value,confidence='high')=>({id,answer:value,confidence,explanation:'ok'});
 function profile(p='openai',id='main'){const x=P.newProfile(p,id);if(p!=='ollama')x.apiKey='test-secret';return x;}
 
-test('has seven editable provider templates with full endpoints',()=>{
-  assert.equal(Object.keys(P.PRESETS).length,7);
+test('has ten editable provider templates with full endpoints',()=>{
+  assert.equal(Object.keys(P.PRESETS).length,10);
   for(const [key,val] of Object.entries(P.PRESETS)){
     if(key!=='custom')assert.equal(new URL(val.endpoint).pathname.endsWith('/chat/completions'),true);
   }
@@ -59,7 +59,7 @@ test('remote profile needs key, local Ollama can omit it',()=>{
 test('schema mode sends strict schema for OpenAI',()=>{
   const body=P.requestBody(profile('openai'),payload);
   assert.equal(body.response_format.type,'json_schema');
-  assert.equal(body.model,'gpt-4o-mini');
+  assert.equal(body.model,'gpt-5.4-mini');
   assert.equal(body.messages[1].content.includes('I get home'),true);
   assert.equal(body.messages[1].content.includes('test-secret'),false);
 });
@@ -132,4 +132,29 @@ test('low-confidence agreement is not automatically applied',()=>{
   ]);
   assert.equal(x.answers[0].answer,'');
   assert.equal(x.answers[0].alternatives[0].answer,'late');
+});
+
+test('provider choices start with the new default and preserve existing IDs',()=>{
+  for(const id of Object.keys(P.PRESETS)){
+    const choices=P.modelChoices(id);
+    if(id==='custom'){assert.deepEqual(choices,[]);continue;}
+    assert.equal(choices[0],P.newProfile(id).model);
+    assert.equal(new Set(choices).size,choices.length);
+  }
+  assert.equal(P.newProfile('deepseek').model,'deepseek-flash');
+  assert.equal(P.normalizeSettings({apiKey:'dummy'}).profiles[0].model,'gpt-4o-mini');
+  const saved={...profile(),model:'user-model'};
+  assert.equal(P.normalizeSettings({aiProfiles:[saved]}).profiles[0].model,'user-model');
+});
+
+test('fresh installs use Gemini Helium and retain free OpenRouter IDs and never invent a credential',()=>{
+  const fresh=P.normalizeSettings({});
+  assert.equal(fresh.aiMode,'offline');
+  assert.equal(fresh.profiles[0].model,'gemini-helium');
+  assert.equal(fresh.profiles[0].apiKey,'');
+  assert.equal(fresh.profiles[0].id,P.normalizeSettings({}).profiles[0].id);
+  assert.equal(P.newProfile().provider,'gemini');
+  assert.ok(P.modelChoices('openrouter').every(id=>id==='openrouter/free'||id.endsWith(':free')));
+  assert.equal(P.normalizeSettings({aiProfiles:[]}).profiles.length,0);
+  assert.equal(P.normalizeSettings({apiKey:'dummy'}).profiles[0].provider,'openai');
 });

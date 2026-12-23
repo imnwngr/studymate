@@ -412,3 +412,20 @@ test('closing with Reset queued behind same-page style autosave cannot dispatch 
   assert.equal(shared.operations.filter(o=>o.type==='message'&&o.payload.type==='SPARK_SETTINGS_COMMIT').length,0);
   assert.equal(shared.data.uiTheme,'dark');assert.equal(shared.data.uiVisualStyle,'signal-instrument');
 });
+
+test('clearing the endpoint before replacing it also clears the previous credential',async()=>{
+  const {a,shared}=await fixture();
+  await a.change('endpoint','');
+  await a.change('endpoint','https://synthetic.invalid/v1/chat/completions');
+  assert.equal(a.node('apiKey').value,'');
+  assert.equal(a.state().profiles[0].apiKey,'');
+  await a.click('testConnection');
+  assert.equal(shared.operations.some(op=>op.type==='message'),false);
+});
+test('an accepted provider save renders the canonical name',async()=>{
+  const {a,shared}=await fixture();
+  await a.change('profileName','');
+  await a.click('save');
+  assert.equal(a.node('profileName').value,shared.data.aiProfiles[0].name);
+  assert.equal(a.dirty(),false);
+});

@@ -26,7 +26,7 @@ async function solveWithProfile(payload, profile, writing=false) {
     });
     if(!response.ok) {
       const reasons={400:'Yêu cầu không hợp lệ. Kiểm tra model và cấu hình.',401:'API key không hợp lệ.',403:'API key không có quyền truy cập model.',404:'Không tìm thấy endpoint hoặc model không khả dụng.',429:'Đã vượt quota hoặc giới hạn tốc độ. Thử lại sau và kiểm tra quota.'};
-      throw new Error('HTTP '+response.status+': '+(reasons[response.status]||'Máy chủ API không khả dụng.'));
+      throw Object.assign(new Error('HTTP '+response.status+': '+(reasons[response.status]||'Máy chủ API không khả dụng.')),{status:response.status});
     }
     let body;
     try {body=await response.json();}
@@ -35,8 +35,8 @@ async function solveWithProfile(payload, profile, writing=false) {
     const raw=SparkProviders.parseContent(body?.choices?.[0]?.message?.content);
     return {profile:p,answers:SparkProviders.normalizeAnswers(payload,raw,p)};
   } catch(error) {
-    if(error?.name==='AbortError')throw new Error('Kết nối API quá thời gian chờ.');
-    if(error instanceof TypeError)throw new Error('Không thể kết nối máy chủ API.');
+    if(error?.name==='AbortError')throw Object.assign(new Error('Kết nối API quá thời gian chờ.'),{connectionCode:'timedOut'});
+    if(error instanceof TypeError)throw Object.assign(new Error('Không thể kết nối máy chủ API.'),{connectionCode:'offlineServer'});
     throw error;
   } finally {clearTimeout(timeout);}
 }
@@ -99,7 +99,10 @@ chrome.runtime.onMessage.addListener((msg,sender,sendResponse)=>{
   if(msg?.type==='SPARK_TEST_PROVIDER') {
     if(!isOptionsSender(sender))return false;
     const payload={title:'Connection test',questions:[{id:'test',kind:'text',context:'Say hello.',options:[]}]};
-    solveWithProfile(payload,msg.profile).then(()=>sendResponse({ok:true}),error=>sendResponse({ok:false,error:errMessage(error)}));
+    solveWithProfile(payload,msg.profile).then(()=>sendResponse({ok:true}),error=>{
+      const code=({401:'authFailed',403:'authFailed',404:'notFound',429:'limited'})[error.status]||error.connectionCode||'connectionFailed';
+      sendResponse({ok:false,code,error:errMessage(error)});
+    });
     return true;
   }
   if(msg?.type==='SPARK_TEXT_WRITING') {
