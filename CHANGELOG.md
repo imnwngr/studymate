@@ -1,3 +1,12 @@
+## v1.1 — AI connections and settings reliability
+
+- Browse ten providers, filter for free tiers, and open the provider’s key portal from Settings. New profiles start with Gemini Helium. Bring your own key and check your account’s quota and pricing.
+- Discover Gemini models on demand, test a connection, and see clearer errors for invalid keys, unavailable models and quota limits. Existing saved profiles keep their selected models.
+- Preserve local drafts when another window changes the same settings. Saving unrelated settings no longer overwrites other groups.
+- Keep the selected Inspector export folder when an older restore completes late. Read the displayed extension version from the manifest.
+
+Changes: #2, #3, #4. [Full comparison](https://github.com/imnwngr/studymate/compare/v1.0...v1.1)
+
 ## v1.0 — Maintenance and reliability
 
 - Consolidate appearance and localization code while preserving the four themes, four UI languages, and existing settings.
