@@ -225,19 +225,19 @@ test('a rate limit uses a translated message without showing provider output',as
   assert.doesNotMatch(s.nodes.get('connectionStatus').textContent,/dummy-sensitive/);
 });
 
-test('first run offers free routing, opens the official portal and saves only after user input',async()=>{
+test('first run offers Gemini Helium, opens the official portal and saves only after user input',async()=>{
   const s=setup({initial:{}});await s.ready();
-  assert.equal(s.nodes.get('model').value,'openrouter/free');
-  assert.equal(s.nodes.get('keyPortal').href,'https://openrouter.ai/settings/keys');
+  assert.equal(s.nodes.get('model').value,'gemini-helium');
+  assert.equal(s.nodes.get('keyPortal').href,'https://aistudio.google.com/apikey');
   assert.equal(s.nodes.get('apiKey').value,'');
   assert.equal(s.writes.length,0);
   await s.change('apiKey','dummy-key');
   await s.click('save');
   assert.equal(s.stored.aiMode,'single');
-  assert.equal(s.stored.aiProfiles[0].model,'openrouter/free');
+  assert.equal(s.stored.aiProfiles[0].model,'gemini-helium');
   assert.equal(s.stored.aiProfiles[0].apiKey,'dummy-key');
   const reopened=setup({initial:s.stored});await reopened.ready();
-  assert.equal(reopened.nodes.get('model').value,'openrouter/free');
+  assert.equal(reopened.nodes.get('model').value,'gemini-helium');
 });
 test('links only point to official providers and custom endpoints do not inherit pricing',async()=>{
   const s=setup();await s.ready();

@@ -94,13 +94,20 @@ const portals={
 function providerOption(id){
   return providerLabel(id)+' · '+t(portals[id][0]);
 }
+function paidGemini(provider,model){
+  return provider==='gemini'&&['gemini-4-neon','gemini-4-carbon'].includes(model);
+}
+function modelTitle(provider,id){
+  if(provider!=='gemini')return id;
+  return id.replace(/^gemini-(4-)?/,'').split('-').map(word=>word[0].toUpperCase()+word.slice(1)).join(' ');
+}
 function updateAccess(){
   const p=editing(),link=$('keyPortal');
   if(!p)return;
   const official=p.endpoint.trim()===P.PRESETS[p.provider].endpoint;
   const [plan,href]=official?portals[p.provider]:portals.custom;
   const known=P.modelChoices(p.provider).includes(p.model);
-  const tier=known||plan==='paidPlan'||plan==='trialOnly'?plan:'checkPlan';
+  const tier=official&&paidGemini(p.provider,p.model)?'paidPlan':known||plan==='paidPlan'||plan==='trialOnly'?plan:'checkPlan';
   $('accessTier').textContent=t(tier);
   link.hidden=!href;
   if(href)link.href=href;
@@ -139,7 +146,7 @@ function renderChoices(){
   $('modelTips').textContent=t(profile.provider==='custom'?'customTip':profile.provider==='ollama'?'localTip':'modelTips');
   for(const id of P.modelChoices(profile.provider)){
     const button=document.createElement('button');
-    button.type='button';button.className='button model-choice';button.value=id;button.textContent=id;
+    button.type='button';button.className='button model-choice';button.value=id;button.title=id;button.textContent=modelTitle(profile.provider,id)+(paidGemini(profile.provider,id)?' · '+t('paidPlan'):'');
     button.addEventListener('click',()=>{
       if(disposed||initialization!=='ready'||editing()!==profile||profile.model===id)return;
       profile.model=id;$('model').value=id;
@@ -415,9 +422,9 @@ for(const name of attrs){
     }
     p[field]=value;
     // Activate the first free starter when the user supplies their own key.
-    if(name==='apiKey'&&value.trim()&&p.id==='starter-free'&&p.provider==='openrouter'&&
+    if(name==='apiKey'&&value.trim()&&p.id==='starter-free'&&p.provider==='gemini'&&
        !expectedModern&&state.aiMode==='offline'&&!dirtyGroups.has('providers')&&
-       p.endpoint===P.PRESETS.openrouter.endpoint&&P.modelChoices('openrouter').includes(p.model)){
+       p.endpoint===P.PRESETS.gemini.endpoint&&P.modelChoices('gemini').includes(p.model)&&!paidGemini(p.provider,p.model)){
       state.aiMode='single';state.activeProfileId=p.id;renderMode();renderLists();
     }
     invalidateChangedConnection();

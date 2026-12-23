@@ -147,13 +147,13 @@ test('provider choices start with the new default and preserve existing IDs',()=
   assert.equal(P.normalizeSettings({aiProfiles:[saved]}).profiles[0].model,'user-model');
 });
 
-test('fresh installs suggest only free OpenRouter IDs and never invent a credential',()=>{
+test('fresh installs use Gemini Helium and retain free OpenRouter IDs and never invent a credential',()=>{
   const fresh=P.normalizeSettings({});
   assert.equal(fresh.aiMode,'offline');
-  assert.equal(fresh.profiles[0].model,'openrouter/free');
+  assert.equal(fresh.profiles[0].model,'gemini-helium');
   assert.equal(fresh.profiles[0].apiKey,'');
   assert.equal(fresh.profiles[0].id,P.normalizeSettings({}).profiles[0].id);
-  assert.equal(P.newProfile().provider,'openrouter');
+  assert.equal(P.newProfile().provider,'gemini');
   assert.ok(P.modelChoices('openrouter').every(id=>id==='openrouter/free'||id.endsWith(':free')));
   assert.equal(P.normalizeSettings({aiProfiles:[]}).profiles.length,0);
   assert.equal(P.normalizeSettings({apiKey:'dummy'}).profiles[0].provider,'openai');
