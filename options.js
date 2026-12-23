@@ -98,7 +98,7 @@ function paidGemini(provider,model){
   return provider==='gemini'&&['gemini-4-neon','gemini-4-carbon'].includes(model);
 }
 function modelTitle(provider,id){
-  if(provider!=='gemini')return id;
+  if(provider!=='gemini'||!P.modelChoices('gemini').includes(id))return id;
   return id.replace(/^gemini-(4-)?/,'').split('-').map(word=>word[0].toUpperCase()+word.slice(1)).join(' ');
 }
 function updateAccess(){
@@ -109,6 +109,10 @@ function updateAccess(){
   const known=P.modelChoices(p.provider).includes(p.model);
   const tier=official&&paidGemini(p.provider,p.model)?'paidPlan':known||plan==='paidPlan'||plan==='trialOnly'?plan:'checkPlan';
   $('accessTier').textContent=t(tier);
+  for(const card of $('providerCatalog').children){
+    if(card.dataset.service===p.provider){card.tierNode.textContent=t(tier);card.modelNode.textContent=modelTitle(p.provider,p.model)||t('modelHelp');}
+  }
+  try{$('serverHost').textContent=new URL(p.endpoint).host;}catch{$('serverHost').textContent='';}
   link.hidden=!href;
   if(href)link.href=href;
   else link.removeAttribute?.('href');
@@ -139,7 +143,109 @@ function highlightModel(){
     button.setAttribute('aria-pressed',String(button.value===editing()?.model));
   }
 }
+const providerMarks={gemini:'✦',openrouter:'OR',groq:'G',nvidia:'NV',mistral:'M',ollama:'OL',cerebras:'C',openai:'AI',deepseek:'DS',custom:'{ }'};
+let showAll=false,untouchedDraft=null,modeChosen=false;
+function renderCatalog(){
+  const current=editing()?.provider;
+  $('providerHeading').textContent=current?providerLabel(current):t('editAPI');
+  $('freeProviders').setAttribute('aria-pressed',String(!showAll));
+  $('allProviders').setAttribute('aria-pressed',String(showAll));
+  const catalog=$('providerCatalog');
+  catalog.replaceChildren();
+  for(const [id,preset] of Object.entries(P.PRESETS)){
+    const tier=portals[id][0];
+    if(!showAll&&!['freePlan','freeRoute','prototype'].includes(tier))continue;
+    const existing=current===id?editing():state.profiles.find(p=>p.provider===id);
+    const button=document.createElement('button');
+    button.type='button';button.className='service-card';button.dataset.service=id;
+    button.setAttribute('aria-pressed',String(id===current));
+    button.disabled=!existing&&state.profiles.length>=P.MAX_PROFILES;
+    function part(cls,label){
+      const item=document.createElement('span');item.className=cls;item.textContent=label;button.append(item);return item;
+    }
+    part('service-mark',providerMarks[id]).setAttribute('aria-hidden','true');
+    const model=existing?.model??preset.model;
+    const displayedTier=existing&&existing.endpoint!==preset.endpoint?'checkPlan':
+      paidGemini(id,model)?'paidPlan':P.modelChoices(id).includes(model)?tier:'checkPlan';
+    button.tierNode=part('service-tier',t(displayedTier));
+    part('service-name',providerLabel(id));
+    button.modelNode=part('service-model',modelTitle(id,model)||t('modelHelp'));
+    part('service-action',existing?t('openService')+' →':'+ '+t('useService'));
+    button.addEventListener('click',()=>{
+      if(disposed||initialization!=='ready')return;
+      const target=editing()?.provider===id?editing():state.profiles.find(p=>p.provider===id);
+      if(target){state.editingId=target.id;renderLists();renderEditor();}
+      else if(untouchedDraft&&editing()===untouchedDraft&&
+              !preferencesBusy&&JSON.stringify(untouchedDraft)===JSON.stringify(P.newProfile(untouchedDraft.provider,untouchedDraft.id))){
+        const next=P.newProfile(id,untouchedDraft.id);
+        state.profiles[state.profiles.indexOf(untouchedDraft)]=next;
+        untouchedDraft=next;render();markDirty();
+      }
+      else if(!expectedModern&&state.profiles.length===1&&editing()?.id==='starter-free'&&!dirtyGroups.has('providers')){
+        // Replace only the untouched, unsaved starter. Never replace a saved connection.
+        const next=P.newProfile(id,'starter-free');
+        untouchedDraft=next;state.profiles=[next];state.activeProfileId=state.editingId=next.id;
+        state.aiMode='single';render();markDirty();
+      }else {addProfile(id);untouchedDraft=editing();}
+      $('providerDetails').open=id==='custom';
+      $(id==='custom'?'endpoint':id==='ollama'?'model':'apiKey').focus?.();
+    });
+    catalog.append(button);
+  }
+}
+$('freeProviders').addEventListener('click',()=>{showAll=false;renderCatalog();});
+$('allProviders').addEventListener('click',()=>{showAll=true;renderCatalog();});
+let discoveryRevision=0;
+function resetDiscovery(){
+  discoveryRevision++;
+  const p=editing();
+  $('geminiDiscovery').hidden=!(p?.provider==='gemini'&&p.endpoint===P.PRESETS.gemini.endpoint);
+  $('remoteModels').hidden=true;$('remoteModels').replaceChildren();
+  $('loadModels').disabled=false;$('modelStatus').textContent='';
+}
+$('loadModels').addEventListener('click',async()=>{
+  const p=editing(),button=$('loadModels'),status=$('modelStatus'),select=$('remoteModels');
+  if(disposed||initialization!=='ready'||button.disabled||p?.provider!=='gemini'||p.endpoint!==P.PRESETS.gemini.endpoint)return;
+  const key=p.apiKey.trim();
+  if(!key){status.textContent=t('keyNeeded');$('apiKey').focus?.();return;}
+  const revision=++discoveryRevision;
+  const current=()=>!disposed&&revision===discoveryRevision&&editing()===p&&key===p.apiKey.trim()&&p.endpoint===P.PRESETS.gemini.endpoint;
+  button.disabled=true;status.textContent=t('loadingModels');select.hidden=true;
+  try{
+    const granted=await chrome.permissions.request({origins:[P.originPattern(p.endpoint)]});
+    if(!current())return;
+    if(!granted){status.textContent=t('permissionsDenied');return;}
+    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/openai/models',{
+      headers:{Authorization:'Bearer '+key},redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(15000)
+    });
+    if(!response.ok)throw Error();
+    const body=await response.json();
+    if(!current())return;
+    const ids=[...new Set(body.data.map(item=>typeof item?.id==='string'?item.id.replace(/^models\//,''):'')
+      .filter(id=>/^gemini-[a-z0-9._-]{1,120}$/i.test(id)&&!/tts|image|live|audio|embed|robotics|transcribe/i.test(id)))].sort();
+    if(!ids.length)throw Error();
+    select.replaceChildren();
+    for(const id of ['',...ids]){
+      const item=document.createElement('option');item.value=id;
+      item.textContent=id?id+' · '+t(paidGemini('gemini',id)?'paidPlan':P.modelChoices('gemini').includes(id)?'freePlan':'checkPlan'):t('moreModels');
+      select.append(item);
+    }
+    select.hidden=false;status.textContent=t('modelsReady');
+  }catch{if(current())status.textContent=t('modelsError');}
+  finally{if(current())button.disabled=false;}
+});
+$('remoteModels').addEventListener('change',()=>{
+  const select=$('remoteModels');
+  if(select.hidden||!select.value||editing()?.provider!=='gemini')return;
+  chooseModel(editing(),select.value);select.value='';
+});
+function chooseModel(profile,id){
+  if(disposed||initialization!=='ready'||editing()!==profile||profile.model===id)return;
+  profile.model=id;$('model').value=id;
+  highlightModel();invalidateChangedConnection();renderLists();markDirty();
+}
 function renderChoices(){
+  renderCatalog();resetDiscovery();
   const profile=editing(),choices=$('modelChoices');
   choices.replaceChildren();
   if(!profile)return;
@@ -147,11 +253,7 @@ function renderChoices(){
   for(const id of P.modelChoices(profile.provider)){
     const button=document.createElement('button');
     button.type='button';button.className='button model-choice';button.value=id;button.title=id;button.textContent=modelTitle(profile.provider,id)+(paidGemini(profile.provider,id)?' · '+t('paidPlan'):'');
-    button.addEventListener('click',()=>{
-      if(disposed||initialization!=='ready'||editing()!==profile||profile.model===id)return;
-      profile.model=id;$('model').value=id;
-      highlightModel();invalidateChangedConnection();renderLists();markDirty();
-    });
+    button.addEventListener('click',()=>chooseModel(profile,id));
     choices.append(button);
   }
   highlightModel();
@@ -210,6 +312,7 @@ function setKeyVisibility(visible){
 function renderEditor(previous){
   const p=editing();renderChoices();invalidateChangedConnection();$('profileEditor').hidden=!p;
   if(!p)return;
+  if(p.provider==='custom'||p.endpoint!==P.PRESETS[p.provider].endpoint)$('providerDetails').open=true;
   const changed=field=>!previous||previous.id!==p.id||previous[field]!==p[field];
   for(const [control,field] of [['profileName','name'],['provider','provider'],['endpoint','endpoint'],['model','model'],['apiKey','apiKey'],['responseFormat','responseFormat']]){
     if(changed(field))$(control).value=p[field];
@@ -331,7 +434,7 @@ function initialize(){
 }
 $('retrySettings').addEventListener('click',()=>initialization==='failed'?initialize():undefined);
 for(const radio of document.querySelectorAll('input[name="aiMode"]')){
-  radio.addEventListener('change',()=>{if(disposed||initialization!=='ready')return;state.aiMode=currentMode();renderMode();markDirty();});
+  radio.addEventListener('change',()=>{if(disposed||initialization!=='ready')return;modeChosen=true;state.aiMode=currentMode();renderMode();markDirty();});
 }
 $('resetAppearance').addEventListener('click',async()=>{
   if(disposed||initialization!=='ready'||preferencesBusy)return;
@@ -423,12 +526,13 @@ for(const name of attrs){
     p[field]=value;
     // Activate the first free starter when the user supplies their own key.
     if(name==='apiKey'&&value.trim()&&p.id==='starter-free'&&p.provider==='gemini'&&
-       !expectedModern&&state.aiMode==='offline'&&!dirtyGroups.has('providers')&&
+       !expectedModern&&!modeChosen&&state.aiMode==='offline'&&state.profiles.length===1&&
        p.endpoint===P.PRESETS.gemini.endpoint&&P.modelChoices('gemini').includes(p.model)&&!paidGemini(p.provider,p.model)){
       state.aiMode='single';state.activeProfileId=p.id;renderMode();renderLists();
     }
     invalidateChangedConnection();
     if(name==='model')highlightModel();
+    if(name==='endpoint'||name==='apiKey')resetDiscovery();
     if(name==='endpoint')updateAccess();
     if(name==='profileName'||name==='model')renderLists();
     markDirty();
@@ -475,6 +579,7 @@ function commitRequest(groups,{migrateLegacy=false,cleanupLegacy=false,resetStyl
 }
 $('save').addEventListener('click',async()=>{
   if(disposed||initialization!=='ready'||preferencesBusy)return;
+  untouchedDraft=null;
   const groups=[...dirtyGroups],revisions={...groupRevisions};
   if(!groups.length&&!legacyMigrationPending&&!cleanupPending){message(t('settingsNoChanges'));return;}
   const request=commitRequest(groups,{migrateLegacy:legacyMigrationPending,cleanupLegacy:cleanupPending}),snapshot=request.snapshot;

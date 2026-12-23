@@ -263,3 +263,57 @@ test('an existing paid OpenRouter model keeps its ID without a free badge',async
   assert.equal(reopened.nodes.get('model').value,'openai/gpt-5.4-mini');
   assert.equal(reopened.nodes.get('accessTier').textContent,'Check pricing');
 });
+
+test('provider gallery switches a blank starter without multiplying drafts and keeps edits',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  const cards=()=>s.nodes.get('providerCatalog').children;
+  const pick=id=>cards().find(b=>b.dataset.service===id).listeners.click();
+  assert.equal(cards()[0].dataset.service,'gemini');
+  assert.equal(cards().length,5);
+  await s.click('allProviders');assert.equal(cards().length,10);
+  pick('openrouter');pick('groq');
+  assert.equal(s.nodes.get('profileCount').textContent,'1 / 8');
+  await s.change('apiKey','dummy-draft');
+  pick('gemini');pick('groq');
+  assert.equal(s.nodes.get('apiKey').value,'dummy-draft');
+  assert.equal(s.nodes.get('profileCount').textContent,'2 / 8');
+  assert.equal(s.writes.length,0);
+});
+test('Hydrogen has a free tier while Neon and Carbon explicitly show paid access',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  for(const model of ['gemini-4-neon','gemini-4-carbon','gemini-4-hydrogen']){
+    await s.change('model',model);
+    assert.equal(s.nodes.get('accessTier').textContent,model.endsWith('hydrogen')?'Free tier':'Paid API');
+  }
+  await s.change('apiKey','dummy');await s.click('save');
+  assert.equal(s.stored.aiMode,'single');
+  assert.equal(s.stored.aiProfiles[0].model,'gemini-4-hydrogen');
+});
+test('Gemini discovery is explicit, filters non-chat IDs and never auto-selects a model',async()=>{
+  const s=setup({initial:{}});await s.ready();
+  let calls=0;
+  s.context.AbortSignal={timeout:()=>null};
+  s.context.fetch=async(url,init)=>{
+    calls++;assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/openai/models');
+    assert.equal(init.redirect,'error');assert.equal(init.headers.Authorization,'Bearer dummy');
+    return {ok:true,json:async()=>({data:[{id:'models/gemini-future'},{id:'gemini-future'},{id:'gemini-image'},{id:'other'}]})};
+  };
+  await s.click('loadModels');assert.equal(calls,0);
+  await s.change('apiKey','dummy');assert.equal(calls,0);
+  await s.click('loadModels');
+  assert.equal(calls,1);assert.equal(s.nodes.get('remoteModels').children.length,2);
+  assert.equal(s.nodes.get('model').value,'gemini-helium');
+  await s.change('remoteModels','gemini-future','change');
+  assert.equal(s.nodes.get('accessTier').textContent,'Check pricing');
+  await s.change('endpoint','https://synthetic.invalid/v1/chat/completions');
+  await s.click('loadModels');assert.equal(calls,1);
+});
+test('changing the key drops a late Gemini model response',async()=>{
+  const s=setup({initial:{}});await s.ready();const gate=deferred(),started=deferred();
+  s.context.AbortSignal={timeout:()=>null};s.context.fetch=()=>{started.resolve();return gate.promise;};
+  await s.change('apiKey','dummy');const load=s.click('loadModels');await started.promise;
+  await s.change('apiKey','next-dummy');
+  gate.resolve({ok:true,json:async()=>({data:[{id:'gemini-late'}]})});await load;
+  assert.equal(s.nodes.get('remoteModels').hidden,true);
+  assert.equal(s.nodes.get('loadModels').disabled,false);
+});
