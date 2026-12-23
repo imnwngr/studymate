@@ -100,7 +100,9 @@ test('all established interaction families have a shared solver and unknown type
 });
 test('manifest preserves least privilege and installs one ordered multi-frame runtime',()=>{
   const m=JSON.parse(source('manifest.json'));
-  assert.equal(m.version,'1.0');
+  assert.match(m.version,/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,3}$/);
+  const parts=m.version.split('.').map(Number);
+  assert.ok(parts.every(n=>n<=65535) && parts.some(n=>n>0),'invalid Chrome extension version');
   // Keep the required permission boundary explicit and reproducible from a fresh clone.
   assert.deepEqual([...m.permissions].sort(),['activeTab','scripting','storage','webNavigation']);
   assert.deepEqual([...m.host_permissions].sort(),[

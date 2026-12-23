@@ -2,7 +2,7 @@
 <h1 align="center">studymate</h1>
 <p align="center"><strong>Xem bài. Áp dụng dựa trên bằng chứng.</strong></p>
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0-555555?style=flat-square" alt="Phiên bản 1.0">
+  <img src="https://img.shields.io/badge/version-1.1-555555?style=flat-square" alt="Phiên bản 1.1">
   <img src="https://img.shields.io/badge/browser-Chrome-555555?style=flat-square" alt="Chrome">
   <img src="https://img.shields.io/badge/extension-Manifest_V3-555555?style=flat-square" alt="Manifest V3">
 </p>

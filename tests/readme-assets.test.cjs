@@ -17,6 +17,14 @@ test('README images, navigation and relative documentation links resolve in both
 test('visual asset provenance distinguishes actual fixture captures from illustrations and live testing',()=>{
  const s=read('docs/images/README.md');assert.match(s,/not screenshots/);assert.match(s,/not installed-extension or authenticated Spark screenshots/);assert.match(s,/mocked Chrome APIs/);assert.match(s,/no recordings/);for(const f of ['README.md','README.vi.md']){const s=read(f);for(const name of ['Ventrix','Chainsaw Editorial','Cognify','InsightOS','Checkbox','Linking Lines'])assert.ok(s.includes(name));}
 });
-test('documentation keeps manifest version 1.0 and does not claim final linking verification',()=>{
- assert.equal(JSON.parse(read('manifest.json')).version,'1.0');assert.match(read('README.md'),/exact final graph unverified/);assert.match(read('README.md'),/Checkbox popup validation can reject/);
+test('both README badges match the manifest version',()=>{
+ const {version}=JSON.parse(read('manifest.json'));
+ for(const [file,label] of [['README.md','Version'],['README.vi.md','Phiên bản']]){
+  const doc=read(file);
+  assert.ok(doc.includes('img.shields.io/badge/version-'+version+'-'),file+' badge');
+  assert.ok(doc.includes('alt="'+label+' '+version+'"'),file+' badge description');
+ }
+});
+test('documentation does not claim final linking verification',()=>{
+ assert.match(read('README.md'),/exact final graph unverified/);assert.match(read('README.md'),/Checkbox popup validation can reject/);
 });
